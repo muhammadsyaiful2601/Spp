@@ -7,6 +7,7 @@ use App\Notifications\ResetPasswordNotification;
 use App\Notifications\VerifyEmailNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
@@ -637,10 +638,23 @@ public function test_portal_includes_remaining_non_spp_bills_in_each_student_arr
         $path = UploadedFile::fake()->image('school-logo.png', 32, 32)
             ->store('school-profile', 'public');
         DB::table('school_profiles')->update(['logo_path' => $path]);
+        Cache::forget('school_profile');
 
         $this->get('/api/v1/public/sekolah-profile/logo')
             ->assertOk()
             ->assertHeader('Content-Type', 'image/png');
+    }
+
+    public function test_public_school_profile_recovers_from_an_unavailable_cached_model_class(): void
+    {
+        $this->seed();
+        Cache::put('school_profile', unserialize('O:16:"App\\Models\\Ghost":0:{}'), 3600);
+
+        $this->getJson('/api/v1/public/sekolah-profile')
+            ->assertOk()
+            ->assertJsonPath('data.school_name', config('app.name'));
+
+        $this->assertDatabaseHas('school_profiles', ['school_name' => config('app.name')]);
     }
 
     public function test_portal_endpoint_requires_authentication(): void

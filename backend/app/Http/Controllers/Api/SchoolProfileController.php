@@ -8,8 +8,8 @@ use App\Support\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-
 
 class SchoolProfileController extends Controller
 {
@@ -200,6 +200,18 @@ class SchoolProfileController extends Controller
      */
     private function profile(): SchoolProfile
     {
+        $cachedProfile = Cache::get('school_profile');
+        if ($cachedProfile instanceof SchoolProfile) {
+            return $cachedProfile;
+        }
+
+        if ($cachedProfile !== null) {
+            Cache::forget('school_profile');
+            Log::warning('Discarded invalid cached school profile value.', [
+                'cached_type' => get_debug_type($cachedProfile),
+            ]);
+        }
+
         return Cache::remember('school_profile', 3600, function () {
             return SchoolProfile::query()->firstOrCreate([], [
                 'school_name' => config('app.name', 'Sekolah'),

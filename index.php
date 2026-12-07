@@ -43,7 +43,20 @@ $resolveFile = static function (string $baseDirectory, string $relativePath): ?s
 };
 
 $serveFile = static function (string $file, string $cacheControl): void {
-    $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file($file);
+    $mimeTypes = [
+        'css' => 'text/css; charset=utf-8',
+        'js' => 'text/javascript; charset=utf-8',
+        'mjs' => 'text/javascript; charset=utf-8',
+        'json' => 'application/json; charset=utf-8',
+        'svg' => 'image/svg+xml',
+        'woff' => 'font/woff',
+        'woff2' => 'font/woff2',
+        'ttf' => 'font/ttf',
+        'otf' => 'font/otf',
+        'ico' => 'image/x-icon',
+    ];
+    $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+    $mimeType = $mimeTypes[$extension] ?? (new finfo(FILEINFO_MIME_TYPE))->file($file);
     if (is_string($mimeType)) {
         header('Content-Type: '.$mimeType);
     }
