@@ -1,8 +1,6 @@
 # Environment files hold real credentials (APP_KEY, SMTP keys, database
-# passwords). Neither the root `.env` nor `backend/.env` is tracked: every
-# machine and every server creates its own from `.env.example`, so a deploy
-# never overwrites production values or conflicts with them. Only the examples
-# may be committed; `backend/.env` is also ignored in backend/.gitignore.
+# passwords). Production configuration lives only in `backend/.env`; Vite uses
+# same-origin API URLs by default and does not need a root `.env`.
 .env
 .env.*
 !.env.example

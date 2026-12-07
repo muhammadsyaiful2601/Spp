@@ -1,7 +1,7 @@
 import axios from 'axios'
 import type { Transaction } from './types'
 
-export const apiBaseUrl = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000/api/v1'
+export const apiBaseUrl = import.meta.env.VITE_API_URL || '/api/v1'
 export const apiOrigin = new URL(apiBaseUrl, window.location.origin).origin
 
 export type AuthUser = {

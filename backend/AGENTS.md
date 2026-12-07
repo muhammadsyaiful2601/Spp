@@ -39,12 +39,6 @@ memiliki `npm run lint` serta `npm run build`.
 
 ## Yang perlu diketahui soal konfigurasi
 
-`backend/bootstrap/app.php` memuat **dua** file env: `.env` di root repository
-terlebih dahulu, lalu `backend/.env`. Karena pemuat Dotenv tidak menimpa nilai
-yang sudah ada, untuk kunci yang muncul di kedua file, nilai di `backend/.env`
-yang dipakai. Sudah terbukti lewat uji: menyisipkan `FRONTEND_URL` yang berbeda
-ke `backend/.env` membuat `config('app.frontend_url')` mengikuti `backend/.env`,
-meskipun root `.env` menyatakannya lebih dulu.
-
-Konsekuensi praktisnya: `APP_URL` dan `FRONTEND_URL` harus diubah di
-`backend/.env`, bukan di `.env` root.
+Laravel hanya membaca `backend/.env`. Jangan menambahkan pemuatan `.env` dari
+root repository; deployment satu-domain tidak memerlukan file tersebut.
+Variabel build frontend opsional diletakkan di `frontend/.env`.

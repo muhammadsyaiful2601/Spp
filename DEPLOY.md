@@ -1,108 +1,50 @@
-# Hosting — Kartu Hafalan
+# Hosting — deploy satu domain
 
-Dokumen ini hanya berisi yang **wajib diingat**. Langkah lengkap per_menu ada di
-[CPANEL.md](CPANEL.md) (shared hosting cPanel). Baca kartu ini dulu, kerjakan,
-baru buka CPANEL.md kalau ada yang jeblok.
+Root `index.php` menyatukan React/Vite dan Laravel pada satu domain. Request
+`/api/*`, `/sanctum/*`, `/up`, dan tautan keamanan email diteruskan ke Laravel;
+asset serta halaman lain dilayani dari `frontend/dist/`.
 
-Aplikasi ini dua bagian: **frontend** (React/Vite, di domain portal) dan
-**backend** (Laravel, di domain API).
+## Instalasi pertama
 
----
-
-## Hafal: 5 LANGKAH, URUTANNYA TIDAK BOLEH DIKABAIL
-
-| # | Langkah | Inti |
-|---|---|---|
-| 1 | Domain + SSL | HTTPS untuk **kedua** domain (portal & API). Tanpa SSL, token login terkirim polos. |
-| 2 | Database MySQL | Database + user khusus. Jangan pakai `root`. |
-| 3 | Isi `backend/.env` | Semua rahasia **+** `APP_URL` **+** `FRONTEND_URL`. |
-| 4 | Salin + isi `.env` root, lalu build | `.env` root tidak ikut git: `cp .env.example .env`, isi `CORS_ALLOWED_ORIGINS` + `VITE_API_URL`, **lalu `npm run build`**. |
-| 5 | Uji 3 alur | Login → verifikasi email → lupa kata sandi. |
-
----
-
-## Hafal: 3 NILAI YANG PALING SERING SALAH
-
-Cuma tiga. Kalau lupa sesuatu, hampir pasti salah satu dari tiga ini.
-
-**1. `FRONTEND_URL` — di `backend/.env`**
-Dipakai backend untuk membuat tautan di email. Salah isi ⇒ tombol "Buka halaman
-atur ulang" di email mengarah ke localhost, dan user tidak bisa selesai reset
-kata sandi sama sekali.
-
-**2. `VITE_API_URL` — di `.env` root, lalu BUILD ULANG**
-Dibaca browser dan **DIBEKUKAN saat `npm run build`**. Ubah `.env` tanpa build
- ulang ⇒ portal masih memanggil API `localhost`. Gejalanya persis seperti
-"server tidak dapat dihubungi" padahal server jalan baik.
-
-**3. `CORS_ALLOWED_ORIGINS` — di `.env` root**
-Kosong ⇒ browser memblokir seluruh panggilan lintas-origin dan login gagal.
-
----
-
-## Hafal: 2 JEBAKAN
-
-**Jebakan 1 — `backend/.env` menang atas `.env` root.**
-Untuk kunci yang muncul di kedua file, yang dipakai adalah nilai di
-`backend/.env`. Jadi `APP_URL` dan `FRONTEND_URL` — yang sudah ada di
-`backend/.env.example` — **harus diubah di `backend/.env`**. Mengubahnya di
-root `.env` saja tidak ada efeknya.
-
-`.env` root hanya berkuasa untuk kunci yang tidak disebut `backend/.env`, yaitu
-`CORS_ALLOWED_ORIGINS` dan nilai `VITE_*`.
-
-**Jebakan 2 — `EMAIL_VERIFICATION_EXPOSE_CODE` harus `false`.**
-Kalau `true`, kode verifikasi ikut dikembalikan dalam respons API, dan siapa pun
-bisa memverifikasi akun orang lain tanpa akses ke inbox-nya. Hanya `true` saat
-menjalankan test otomatis.
-
----
-
-## PERINTAH SETELAH ISI ENV
-
-`backend/.env` dan `.env` root sama-sama tidak ikut repository. Di server baru,
-buat keduanya dari contohnya (`cp .env.example .env` di root dan di `backend/`),
-baru jalankan:
+Siapkan domain HTTPS, document root ke root repository, PHP 8.3+, Composer 2,
+database MySQL, dan SMTP. Dari folder document root yang kosong:
 
 ```sh
-cd backend
-php artisan key:generate
-composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
-php artisan migrate --force
-php artisan storage:link
-php artisan config:cache
-
-cd ../frontend
-npm install
-npm run build
+git clone <URL-REPOSITORY> .
+bash deploy.sh
 ```
 
-`config:cache` **membekukan** seluruh konfigurasi. Kalau nanti mengubah `.env`,
-wajib `php artisan optimize:clear` lalu `config:cache` lagi, kalau tidak
-perubahan itu tidak terbaca sama sekali.
+Skrip akan meminta domain, kredensial database, dan SMTP hanya saat
+`backend/.env` belum ada. Konfigurasi frontend otomatis memakai `/api/v1`;
+tidak perlu `.env` root atau perubahan URL backend/frontend. Skrip lalu
+memasang dependency, membuat `APP_KEY`, menjalankan migrasi, membuat akun awal,
+build frontend, dan meng-cache konfigurasi.
 
----
+Jika hosting tidak menyediakan Node.js 20.19+ atau 22.12+, build `frontend/`
+di mesin lain, unggah `frontend/dist/`, lalu jalankan:
 
-## TIDAK BOLEH DILUPAKAN
+```sh
+bash deploy.sh --skip-build
+```
 
-- **Queue worker.** Setiap login yang berhasil mengirim email peringatan lewat
-  queue (`QUEUE_CONNECTION=database`). Tanpa worker, email itu tidak pernah
-  terkirim dan tidak ada error yang muncul — login tetap sukses. Pasang cron:
+Seeder meminta email dan password pimpinan serta bendahara. Username pimpinan
+ditetapkan `noviefendi`; username bendahara default `bendahara`. Password
+dimasukkan tersembunyi, minimal 12 karakter, dan kedua email harus bisa
+menerima tautan/kode verifikasi. Seeder tidak menambahkan data dummy dan tidak
+mengubah akun jika database sudah berisi pengguna.
 
-  ```cron
-  * * * * * cd /home/AKUN/apps/sekolah/backend && php artisan queue:work --stop-when-empty --tries=1 >> /dev/null 2>&1
-  ```
+## Pembaruan
 
-- **Uji SMTP sebelum menghidupkan akun.** `MAIL_MAILER=log` hanya menulis ke
-  log — kode verifikasi tidak pernah sampai ke user. Buktikan dengan
-  `php artisan mail:test alamat@email-anda`.
+```sh
+git pull --ff-only
+bash deploy.sh
+```
 
-- **Port SMTP menentukan `MAIL_SCHEME`.** Port 587 ⇒ `MAIL_SCHEME=smtp`
-  (STARTTLS). Port 465 ⇒ `MAIL_SCHEME=smtps` (TLS langsung). Kalau salah, email
-  gagal diam-diam.
+Skrip mempertahankan `backend/.env` dan `APP_KEY`, menjalankan migrasi
+non-destruktif, dan build ulang frontend. Jangan jalankan `migrate:fresh` pada
+produksi. Same-origin tidak memerlukan CORS khusus. Apache harus mengizinkan
+`.htaccess` dan `mod_rewrite`; uji URL source/backend tidak dapat diakses
+sebelum domain dibuka untuk pengguna.
 
-- **Akun pertama** dibuat tanpa seeder demo, lalu emailnya diverifikasi.
-
-- **Backup database + `backend/.env` + folder upload**, disimpan di luar
-  hosting. Kalau `APP_KEY` hilang, semua password dan token tidak bisa dibaca
-  lagi.
+Queue memakai database. Tambahkan cron worker dari [CPANEL.md](CPANEL.md), dan
+simpan backup database, `backend/.env`, serta upload di luar document root.

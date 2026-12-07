@@ -5,102 +5,184 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
-/**
- * Seeds login accounts only.
- *
- * No sample students, bills or transactions are created. Class levels, academic
- * years, positions and SPP periods are inserted by migration
- * `2026_10_01_070000_seed_school_reference_data` because the portal cannot
- * function without them.
- *
- * Untuk data dummy siswa, tagihan, dan transaksi (180 siswa, 3 tahun ajaran),
- * jalankan terpisah:
- *
- *     php artisan db:seed --class=DummyHistorySeeder
- *
- * Idempoten: aman dijalankan berulang kali, dan tidak dipanggil otomatis oleh
- * DatabaseSeeder agar test suite tetap cepat dan deterministik.
- */
 class DatabaseSeeder extends Seeder
 {
     use WithoutModelEvents;
 
     public function run(): void
     {
-        // Deliberately left unverified (`email_verified_at` stays NULL).
-        //
-        // Seeded accounts carry a placeholder address like `admin@example.test`,
-        // which cannot receive mail. Marking them verified would hand out a
-        // ready-to-use session on an address nobody proved they own, which is
-        // exactly what the verification gate exists to prevent. Instead the first
-        // sign-in has to redirect to the profile screen and confirm a real inbox.
-        $this->seedUser('admin', [
-            'name' => 'Admin Keuangan',
-            'email' => 'admin@example.test',
-            'password' => Hash::make('password'),
-            'role' => 'admin',
-        ]);
+        if (app()->environment('testing')) {
+            $this->seedTestAccounts();
 
-        $this->seedUser('pimpinan', [
-            'name' => 'Pimpinan Sekolah',
-            'email' => 'pimpinan@example.test',
-            'password' => Hash::make('password'),
-            'role' => 'pimpinan',
-        ]);
+            return;
+        }
 
-        // Bendahara tambahan untuk diuji pada halaman pembayaran dan laporan,
-        // sehingga data dummy tidak hanya satu akun. Nama pengguna sengaja
-        // dibedakan dari yang dipakai tes (bendahara2, bendahara3, dst.).
-        // Hanya `admin` yang aktif setelah seeding; yang lain nonaktif agar uji
-        // "last active treasurer" tetap deterministik.
-        $this->seedUser('bendahara-seed-1', [
-            'name' => 'Bendahara Satu',
-            'email' => 'bendahara-seed-1@example.test',
-            'password' => Hash::make('password'),
-            'role' => 'admin',
-            'is_active' => false,
-        ]);
+        if (User::query()->exists()) {
+            $this->command?->warn('Tabel users sudah berisi akun; seeder tidak mengubah akun yang ada.');
 
-        $this->seedUser('bendahara-seed-2', [
-            'name' => 'Bendahara Dua',
-            'email' => 'bendahara-seed-2@example.test',
-            'password' => Hash::make('password'),
-            'role' => 'admin',
-            'is_active' => false,
-        ]);
+            return;
+        }
 
-        $this->seedUser('bendahara-seed-3', [
-            'name' => 'Bendahara Tiga',
-            'email' => 'bendahara-seed-3@example.test',
-            'password' => Hash::make('password'),
-            'role' => 'admin',
-            'is_active' => false,
-        ]);
+        if ($this->command === null || ! function_exists('stream_isatty') || ! stream_isatty(STDIN)) {
+            throw new RuntimeException('Seeder akun awal membutuhkan terminal interaktif untuk memasukkan kredensial.');
+        }
+
+        $this->command->info('Membuat tepat dua akun awal. Password dimasukkan tersembunyi dan minimal 12 karakter.');
+        $pimpinan = $this->promptAccount('Pimpinan', 'pimpinan', 'noviefendi');
+        $bendahara = $this->promptAccount(
+            'Bendahara',
+            'admin',
+            'bendahara',
+            [$pimpinan['username']],
+            [$pimpinan['email']],
+            true,
+        );
+
+        DB::transaction(function () use ($pimpinan, $bendahara): void {
+            $this->createAccount($pimpinan);
+            $this->createAccount($bendahara);
+        });
+
+        $this->command->info('Akun pimpinan dan bendahara berhasil dibuat. Verifikasi email diperlukan saat login pertama.');
     }
 
-    /**
-     * Create or refresh one seeded account and force it back to unverified.
-     *
-     * `role` is applied with `forceFill()` rather than through the `$attributes`
-     * array. It is absent from the model's `Fillable` on purpose — that column
-     * is the gate in front of bank details, treasurer management, the audit
-     * trail and the database backup — so mass assignment would quietly drop it
-     * and the seeded `pimpinan` would fall back to the `admin` column default.
-     * Writing it explicitly is what keeps the two seeded roles distinct.
-     *
-     * The same `forceFill()` also resets a stale `email_verified_at`, because
-     * `updateOrCreate()` only writes fillable attributes and would otherwise
-     * leave an already-verified row untouched.
-     */
-    private function seedUser(string $username, array $attributes): void
-    {
-        $role = $attributes['role'];
-        $isActive = $attributes['is_active'] ?? true;
-        unset($attributes['role'], $attributes['is_active']);
+    private function promptAccount(
+        string $label,
+        string $role,
+        string $defaultUsername,
+        array $reservedUsernames = [],
+        array $reservedEmails = [],
+        bool $askUsername = false,
+    ): array {
+        $this->command->line('');
+        $this->command->line("Akun {$label}");
 
-        $user = User::updateOrCreate(['username' => $username], $attributes);
+        $name = $this->askRequired(
+            "Nama {$label}",
+            $label === 'Pimpinan' ? 'Pimpinan Sekolah' : 'Bendahara Sekolah',
+        );
+        $username = $askUsername
+            ? $this->askUsername($defaultUsername, $reservedUsernames)
+            : $this->availableUsername($defaultUsername);
+        $email = $this->askEmail($reservedEmails);
+        $password = $this->askPassword($label);
+
+        return compact('name', 'username', 'email', 'password', 'role');
+    }
+
+    private function askRequired(string $question, ?string $default = null): string
+    {
+        do {
+            $answer = trim((string) $this->command->ask($question, $default));
+            if ($answer !== '') {
+                return $answer;
+            }
+            $this->command->error('Nilai ini wajib diisi.');
+        } while (true);
+    }
+
+    private function askUsername(string $default, array $reserved): string
+    {
+        do {
+            $username = $this->askRequired('Username bendahara', $default);
+            if (! preg_match('/^[A-Za-z0-9_-]{3,100}$/', $username)) {
+                $this->command->error('Username harus 3-100 karakter: huruf, angka, garis bawah, atau tanda hubung.');
+
+                continue;
+            }
+            if (in_array($username, $reserved, true) || User::query()->where('username', $username)->exists()) {
+                $this->command->error('Username sudah dipakai.');
+
+                continue;
+            }
+
+            return $username;
+        } while (true);
+    }
+
+    private function availableUsername(string $username): string
+    {
+        if (User::query()->where('username', $username)->exists()) {
+            throw new RuntimeException("Username pimpinan '{$username}' sudah dipakai.");
+        }
+
+        return $username;
+    }
+
+    private function askEmail(array $reserved): string
+    {
+        do {
+            $email = $this->askRequired('Email aktif untuk verifikasi akun');
+            if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $this->command->error('Format email tidak valid.');
+
+                continue;
+            }
+            if (in_array(strtolower($email), array_map('strtolower', $reserved), true)
+                || User::query()->where('email', $email)->exists()) {
+                $this->command->error('Email sudah dipakai.');
+
+                continue;
+            }
+
+            return $email;
+        } while (true);
+    }
+
+    private function askPassword(string $label): string
+    {
+        do {
+            $password = (string) $this->command->secret("Password {$label} (minimal 12 karakter)");
+            if (strlen($password) < 12) {
+                $this->command->error('Password harus minimal 12 karakter.');
+
+                continue;
+            }
+
+            $confirmation = (string) $this->command->secret('Ulangi password');
+            if (! hash_equals($password, $confirmation)) {
+                $this->command->error('Password tidak sama.');
+
+                continue;
+            }
+
+            return $password;
+        } while (true);
+    }
+
+    private function createAccount(array $account): void
+    {
+        $user = new User;
+        $user->forceFill([
+            'name' => $account['name'],
+            'username' => $account['username'],
+            'email' => $account['email'],
+            'password' => $account['password'],
+            'role' => $account['role'],
+            'is_active' => true,
+            'email_verified_at' => null,
+        ])->save();
+    }
+
+    private function seedTestAccounts(): void
+    {
+        $this->seedTestUser('admin', 'Admin Keuangan', 'admin@example.test', 'admin', true);
+        $this->seedTestUser('pimpinan', 'Pimpinan Sekolah', 'pimpinan@example.test', 'pimpinan', true);
+        $this->seedTestUser('bendahara-seed-1', 'Bendahara Satu', 'bendahara-seed-1@example.test', 'admin', false);
+        $this->seedTestUser('bendahara-seed-2', 'Bendahara Dua', 'bendahara-seed-2@example.test', 'admin', false);
+        $this->seedTestUser('bendahara-seed-3', 'Bendahara Tiga', 'bendahara-seed-3@example.test', 'admin', false);
+    }
+
+    private function seedTestUser(string $username, string $name, string $email, string $role, bool $isActive): void
+    {
+        $user = User::updateOrCreate(
+            ['username' => $username],
+            ['name' => $name, 'email' => $email, 'password' => Hash::make('password')],
+        );
 
         $user->forceFill([
             'role' => $role,

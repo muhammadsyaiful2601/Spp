@@ -35,6 +35,8 @@ Spp/
 ├── frontend/             # React SPA
 │   ├── src/
 │   └── .env.example
+├── index.php             # Dispatcher domain tunggal
+├── deploy.sh             # Setup dan deploy awal/berikutnya
 ├── README.md             # Panduan instalasi (file ini)
 ├── CPANEL.md             # Panduan deployment shared hosting
 ├── DEPLOY.md             # Panduan deployment produksi
@@ -58,60 +60,40 @@ Spp/
 
 | Alat | Versi Minimum |
 |------|--------------|
-| Node.js | 18+ |
+| Node.js | 20.19+ atau 22.12+ |
 | npm / yarn | Terbaru |
 
 ---
 
-## Instalasi Backend
+## Instalasi lokal
 
-Masuk ke folder `backend/` lalu jalankan:
+Instal dependency backend dan siapkan environment lokal:
 
 ```bash
 cd backend
-
-# 1. Install dependensi PHP
 composer install
-
-# 2. Salin file environment
 cp .env.example .env
-
-# 3. Generate application key
+# Sesuaikan koneksi DB_* di backend/.env dan buat database lokal.
 php artisan key:generate
-
-# 4. Buat database (contoh MySQL)
-mysql -u root -p -e "CREATE DATABASE sekolah CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-
-# 5. Sesuaikan DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD di .env
-
-# 6. Jalankan migrasi dan seeder awal
-php artisan migrate --seed
-
-# 7. (Opsional) Seed data dummy historis 3 tahun ke belakang
-php artisan db:seed --class=DummyHistorySeeder
+php artisan migrate
+php artisan db:seed
 ```
 
-> Akun default setelah `migrate --seed`:
-> - `admin` / `password` (role: admin)
-> - `pimpinan` / `password` (role: pimpinan)
-
----
-
-## Migrasi Database & Seeding
+Seeder generik membuat satu akun pimpinan dan satu bendahara secara
+interaktif; jangan gunakan email placeholder di server publik. Migrasi
+menyiapkan tabel dan data referensi wajib, tanpa membuat akun. Untuk membangun
+portal lokal:
 
 ```bash
-# Jalankan semua migrasi
-php artisan migrate
-
-# Migrasi + seeder data awal (tahun ajaran, kelas, tarif, akun)
-php artisan migrate --seed
-
-# Seed data dummy historis (3 tahun ajaran, 180 siswa)
-php artisan db:seed --class=DummyHistorySeeder
+cd ../frontend
+npm ci
+npm run build
 ```
 
-> Pastikan `php artisan migrate --seed` sudah dijalankan sebelum `DummyHistorySeeder`,
-> karena data dummy bergantung pada akun admin dan data referensi yang sudah ada.
+Deployment satu-domain baru dapat disiapkan dari root repository dengan
+`bash deploy.sh`. Skrip meminta nilai domain, database, dan SMTP hanya saat
+`backend/.env` belum ada; skrip membangun frontend, menjalankan migrasi, membuat
+dua akun awal, dan meng-cache konfigurasi. Rincian hosting ada di [CPANEL.md](CPANEL.md).
 
 ---
 
@@ -157,11 +139,10 @@ Untuk server produksi, jalankan setelah konfigurasi selesai:
 cd backend
 
 php artisan config:cache
-php artisan route:cache
 php artisan view:cache
 ```
 
-Setelah `config:cache` / `route:cache`, perubahan `.env` atau `routes/` tidak
+Setelah `config:cache`, perubahan `.env` tidak
 berlaku hingga cache dibersihkan:
 
 ```bash
@@ -186,7 +167,7 @@ QUEUE_CONNECTION=redis
 | Perintah | Keterangan |
 |----------|------------|
 | `php artisan migrate` | Jalankan migrasi database |
-| `php artisan migrate --seed` | Migrasi + jalankan DatabaseSeeder |
+| `php artisan db:seed` | Buat akun awal secara interaktif pada database kosong |
 | `php artisan migrate:rollback` | Batalkan migrasi terakhir |
 | `php artisan db:seed --class=DummyHistorySeeder` | Seed data dummy historis |
 | `php artisan key:generate` | Generate APP_KEY |
@@ -262,8 +243,10 @@ npm run build
 npm run dev
 ```
 
-Pastikan `VITE_API_URL` di `.env` root (salin dari `.env.example`) menunjuk ke
-backend API.
+Pada produksi satu-domain, biarkan `VITE_API_URL` tidak diatur. Frontend
+memakai `/api/v1` pada domain yang sama; `frontend/.env` hanya diperlukan bila
+ingin menimpa URL tersebut. Jalankan `npm run build` setelah mengubah nilai
+environment frontend.
 
 ---
 
@@ -273,24 +256,15 @@ Beberapa variabel penting di `backend/.env`:
 
 | Variabel | Keterangan |
 |----------|------------|
-| `APP_URL` | URL publik backend API |
-| `FRONTEND_URL` | URL frontend React SPA (tautan email peringatan masuk) |
+| `APP_URL` | URL publik aplikasi (origin domain tunggal saat deploy bersama) |
+| `FRONTEND_URL` | URL frontend React SPA (biasanya sama dengan `APP_URL`) |
 | `BCRYPT_ROUNDS` | Kost hashing kata sandi (default: 12) |
 | `MAIL_MAILER` | `log` untuk dev, `smtp` untuk produksi |
 | `QUEUE_CONNECTION` | `database` untuk dev, `redis` untuk produksi |
 | `CACHE_STORE` | `database` untuk dev, `redis` untuk produksi |
 | `EMAIL_VERIFICATION_EXPOSE_CODE` | **JANGAN** `true` di produksi |
 
-### Root `.env` (alamat frontend ↔ API)
-
-`.env` di root repository tidak ikut git, sama seperti `backend/.env`. Setelah
-clone, salin sekali:
-
-```bash
-cp .env.example .env
-```
-
-Isi `APP_URL`, `FRONTEND_URL`, `VITE_API_URL`, dan `CORS_ALLOWED_ORIGINS`. Untuk
-build produksi, buat `.env.production` di **root repo** (bukan di `frontend/`)
-karena Vite membaca env dari root (`envDir: '..'`); nilainya menimpa `.env` saat
-`npm run build`.
+Untuk deployment satu-domain, tidak ada `.env` di root. Laravel membaca
+`backend/.env`, sedangkan frontend menggunakan `/api/v1` secara default.
+Override opsional seperti `VITE_API_URL` atau `VITE_SESSION_IDLE_MINUTES`
+diletakkan di `frontend/.env` dan dibaca saat `npm run build`.
