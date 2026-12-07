@@ -43,8 +43,10 @@ $app = Application::configure(basePath: dirname(__DIR__))
 |--------------------------------------------------------------------------
 |
 | `.env` at the repository root holds only the addresses that tie the SPA to this
-| API — no secrets, so it is committed and cloned. `backend/.env` holds APP_KEY,
-| the database password and the SMTP key, and stays out of version control.
+| API — no secrets, but like `backend/.env` it stays out of version control. Each
+| machine and each server creates it from `.env.example`, so a deploy never
+| overwrites production values or produces a merge conflict. `backend/.env` adds
+| APP_KEY, the database password and the SMTP key.
 |
 | Loaded here, before the framework's own loader, so both files are in place
 | before the first `env()` call.

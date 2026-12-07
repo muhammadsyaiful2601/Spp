@@ -16,7 +16,7 @@ Aplikasi ini dua bagian: **frontend** (React/Vite, di domain portal) dan
 | 1 | Domain + SSL | HTTPS untuk **kedua** domain (portal & API). Tanpa SSL, token login terkirim polos. |
 | 2 | Database MySQL | Database + user khusus. Jangan pakai `root`. |
 | 3 | Isi `backend/.env` | Semua rahasia **+** `APP_URL` **+** `FRONTEND_URL`. |
-| 4 | Isi `.env` root, lalu build | `CORS_ALLOWED_ORIGINS` + `VITE_API_URL`, **lalu `npm run build`**. |
+| 4 | Salin + isi `.env` root, lalu build | `.env` root tidak ikut git: `cp .env.example .env`, isi `CORS_ALLOWED_ORIGINS` + `VITE_API_URL`, **lalu `npm run build`**. |
 | 5 | Uji 3 alur | Login → verifikasi email → lupa kata sandi. |
 
 ---
@@ -59,6 +59,10 @@ menjalankan test otomatis.
 ---
 
 ## PERINTAH SETELAH ISI ENV
+
+`backend/.env` dan `.env` root sama-sama tidak ikut repository. Di server baru,
+buat keduanya dari contohnya (`cp .env.example .env` di root dan di `backend/`),
+baru jalankan:
 
 ```sh
 cd backend

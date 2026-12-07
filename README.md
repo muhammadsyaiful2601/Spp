@@ -262,7 +262,8 @@ npm run build
 npm run dev
 ```
 
-Pastikan `VITE_APP_URL` di `frontend/.env.example` menunjuk ke backend API.
+Pastikan `VITE_API_URL` di `.env` root (salin dari `.env.example`) menunjuk ke
+backend API.
 
 ---
 
@@ -279,3 +280,17 @@ Beberapa variabel penting di `backend/.env`:
 | `QUEUE_CONNECTION` | `database` untuk dev, `redis` untuk produksi |
 | `CACHE_STORE` | `database` untuk dev, `redis` untuk produksi |
 | `EMAIL_VERIFICATION_EXPOSE_CODE` | **JANGAN** `true` di produksi |
+
+### Root `.env` (alamat frontend ↔ API)
+
+`.env` di root repository tidak ikut git, sama seperti `backend/.env`. Setelah
+clone, salin sekali:
+
+```bash
+cp .env.example .env
+```
+
+Isi `APP_URL`, `FRONTEND_URL`, `VITE_API_URL`, dan `CORS_ALLOWED_ORIGINS`. Untuk
+build produksi, buat `.env.production` di **root repo** (bukan di `frontend/`)
+karena Vite membaca env dari root (`envDir: '..'`); nilainya menimpa `.env` saat
+`npm run build`.

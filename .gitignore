@@ -1,7 +1,9 @@
 # Environment files hold real credentials (APP_KEY, SMTP keys, database
-# passwords). The root .env is deliberately tracked, so it is not listed here;
-# what is blocked are the variants that are created by accident and copied around.
-# `backend/.env` is ignored separately in backend/.gitignore.
+# passwords). Neither the root `.env` nor `backend/.env` is tracked: every
+# machine and every server creates its own from `.env.example`, so a deploy
+# never overwrites production values or conflicts with them. Only the examples
+# may be committed; `backend/.env` is also ignored in backend/.gitignore.
+.env
 .env.*
 !.env.example
 

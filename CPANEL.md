@@ -159,6 +159,16 @@ berikut harus berada di source privat:
   frontend/
 ```
 
+Root `.env` juga tidak ikut repository (sama seperti `backend/.env`), jadi buat
+salinannya sekali di server:
+
+```bash
+cd "$HOME/apps/sekolah"
+cp .env.example .env
+```
+
+Isinya baru diubah bersama konfigurasi frontend pada bagian 8.
+
 ## 5. Buat database MySQL di cPanel
 
 1. Buka **MySQL Database Wizard** atau **MySQL Databases**.
@@ -317,21 +327,24 @@ VITE_SESSION_IDLE_MINUTES=15
 ```
 
 Variabel Vite dimasukkan ke bundle saat build; `.env` backend tidak
-mengaturnya. Jangan pernah memasukkan password SMTP, database, `APP_KEY`, atau
-token privat ke variabel `VITE_*`, karena bundle frontend dapat dibaca semua
-pengunjung.
+mengaturnya. Vite membaca env dari root repository (`envDir: '..'` di
+`frontend/vite.config.ts`), jadi `.env.production` dibuat di root repo, bukan di
+dalam `frontend/`. Jangan pernah memasukkan password SMTP, database, `APP_KEY`,
+atau token privat ke variabel `VITE_*`, karena bundle frontend dapat dibaca
+semua pengunjung.
 
 ### Opsi A — build di Terminal cPanel jika Node.js tersedia
 
 Pastikan Node.js versi 22.12 atau lebih baru tersedia (`node --version`), lalu:
 
 ```bash
-cd "$HOME/apps/sekolah/frontend"
+cd "$HOME/apps/sekolah"
 cat > .env.production <<'EOF'
 VITE_API_URL=https://api.sekolah.sch.id/api/v1
 VITE_SESSION_IDLE_MINUTES=15
 EOF
 
+cd frontend
 npm ci
 npm run build
 ```
@@ -344,8 +357,8 @@ gunakan opsi B. Jangan upgrade Node sistem bersama tanpa izin provider.
 Di komputer yang memiliki Node.js 22.12+:
 
 1. Clone/check out branch `Syaiful` yang sama dengan backend.
-2. Buat `frontend/.env.production` dengan nilai `VITE_API_URL` dan
-   `VITE_SESSION_IDLE_MINUTES` di atas.
+2. Buat `.env.production` di **root repo** (bukan `frontend/`) dengan nilai
+   `VITE_API_URL` dan `VITE_SESSION_IDLE_MINUTES` di atas.
 3. Jalankan `npm ci` lalu `npm run build`.
 4. Unggah **isi** folder `frontend/dist/` ke document root frontend melalui
    File Manager cPanel/SFTP. Jangan unggah source frontend atau `node_modules`.
