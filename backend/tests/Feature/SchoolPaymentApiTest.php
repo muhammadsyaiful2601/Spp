@@ -339,6 +339,55 @@ class SchoolPaymentApiTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors(['nisn', 'student_number']);
     }
 
+    public function test_leadership_and_admin_can_edit_student_data_without_conflicting_with_own_identifiers(): void
+    {
+        $this->seed();
+        $levels = DB::table('class_levels')->orderBy('sort_order')->limit(2)->pluck('id')->all();
+        $this->assertCount(2, $levels);
+
+        $students = [];
+        foreach (['admin', 'pimpinan'] as $index => $username) {
+            $students[$username] = DB::table('students')->insertGetId([
+                'nisn' => '00998877'.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'student_number' => '260100'.$index,
+                'full_name' => "Siswa Sebelum Edit {$username}",
+                'class_level_id' => $levels[0],
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        foreach ($students as $username => $studentId) {
+            $token = $this->tokenFor($username);
+            $original = DB::table('students')->where('id', $studentId)->first();
+            $response = $this->withToken($token)->putJson("/api/v1/admin/siswa/{$studentId}", [
+                'nisn' => $original->nisn,
+                'student_number' => $original->student_number,
+                'full_name' => "Siswa Sesudah Edit {$username}",
+                'class_level_id' => $levels[1],
+            ])->assertOk()
+                ->assertJsonPath('data.full_name', "Siswa Sesudah Edit {$username}")
+                ->assertJsonPath('data.class_level_id', $levels[1]);
+
+            $this->assertSame($original->nisn, $response->json('data.nisn'));
+            $this->assertSame($original->student_number, $response->json('data.student_number'));
+            $this->assertDatabaseHas('students', [
+                'id' => $studentId,
+                'full_name' => "Siswa Sesudah Edit {$username}",
+                'class_level_id' => $levels[1],
+            ]);
+        }
+
+        $adminToken = $this->tokenFor('admin');
+        $this->withToken($adminToken)->putJson('/api/v1/admin/siswa/'.$students['admin'], [
+            'nisn' => DB::table('students')->where('id', $students['pimpinan'])->value('nisn'),
+            'student_number' => DB::table('students')->where('id', $students['admin'])->value('student_number'),
+            'full_name' => 'Tidak boleh duplikat',
+            'class_level_id' => $levels[0],
+        ])->assertUnprocessable()->assertJsonValidationErrors('nisn');
+    }
+
     /** The report is financial data: it must never answer an anonymous caller. */
     public function test_payment_report_requires_authentication(): void
     {

@@ -26,6 +26,7 @@ export type Student = {
   sppTotalCount?: number;
   nisn: string;
   dbId?: number;
+  classLevelId?: number;
 };
 
 export type Transaction = {

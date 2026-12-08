@@ -119,6 +119,7 @@ Route::prefix('v1')->group(function () {
             Route::prefix('admin')->middleware('role:pimpinan,admin')->group(function () {
                 Route::get('/siswa', [StudentController::class, 'index']);
                 Route::post('/siswa', [StudentController::class, 'store']);
+                Route::put('/siswa/{student}', [StudentController::class, 'update'])->whereNumber('student');
                 Route::get('/siswa/{student}/tagihan', [StudentController::class, 'bills'])->whereNumber('student');
                 Route::get('/siswa/{student}/transaksi', [PaymentController::class, 'transactions'])->whereNumber('student');
                 Route::post('/pembayaran/spp', [PaymentController::class, 'paySpp']);

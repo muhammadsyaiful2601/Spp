@@ -7,6 +7,7 @@ use App\Support\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class StudentController extends Controller
 {
@@ -59,6 +60,57 @@ class StudentController extends Controller
         );
 
         return response()->json(['data' => $student], 201);
+    }
+
+    public function update(Request $request, int $student): JsonResponse
+    {
+        $existing = DB::table('students')->where('id', $student)->first();
+        abort_unless($existing, 404);
+
+        $data = $request->validate([
+            'nisn' => ['required', 'string', 'max:20', Rule::unique('students', 'nisn')->ignore($student)],
+            'student_number' => ['required', 'string', 'max:30', Rule::unique('students', 'student_number')->ignore($student)],
+            'full_name' => ['required', 'string', 'max:255'],
+            'class_level_id' => ['required', 'exists:class_levels,id'],
+        ]);
+
+        DB::table('students')->where('id', $student)->update([
+            ...$data,
+            'updated_at' => now(),
+        ]);
+
+        $updated = DB::table('students')
+            ->where('students.id', $student)
+            ->join('class_levels', 'class_levels.id', '=', 'students.class_level_id')
+            ->select('students.*', 'class_levels.name as class_level')
+            ->first();
+
+        ActivityLogger::record(
+            'siswa.ubah',
+            'siswa',
+            "Memperbarui data siswa {$updated->full_name} ({$updated->class_level}).",
+            [
+                'subject_type' => 'student',
+                'subject_id' => $student,
+                'subject_label' => $updated->full_name,
+                'meta' => [
+                    'before' => [
+                        'nisn' => $existing->nisn,
+                        'student_number' => $existing->student_number,
+                        'full_name' => $existing->full_name,
+                        'class_level_id' => $existing->class_level_id,
+                    ],
+                    'after' => [
+                        'nisn' => $updated->nisn,
+                        'student_number' => $updated->student_number,
+                        'full_name' => $updated->full_name,
+                        'class_level_id' => $updated->class_level_id,
+                    ],
+                ],
+            ],
+        );
+
+        return response()->json(['data' => $updated]);
     }
 
     public function bills(Request $request, int $student): JsonResponse

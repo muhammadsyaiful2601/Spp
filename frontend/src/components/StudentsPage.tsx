@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Pencil,
   Printer,
   Search,
 } from "lucide-react";
@@ -21,6 +22,7 @@ export function StudentsPage({
   search,
   setSearch,
   onPay,
+  onEdit,
   onReport,
   reportBusy,
 }: {
@@ -34,6 +36,7 @@ export function StudentsPage({
   search: string;
   setSearch: (value: string) => void;
   onPay: (student: Student) => void;
+  onEdit: (student: Student) => void;
   onReport: (
     student: Student,
     mode: "download" | "print",
@@ -129,6 +132,14 @@ export function StudentsPage({
                       onClick={() => onPay(student)}
                     >
                       Bayar <ArrowUpRight size={14} />
+                    </button>
+                    <button
+                      className="button button-table"
+                      aria-label={`Edit data ${student.name}`}
+                      title="Edit data siswa"
+                      onClick={() => onEdit(student)}
+                    >
+                      <Pencil size={14} />
                     </button>
                     <button
                       className="button button-table"

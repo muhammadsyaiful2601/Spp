@@ -786,6 +786,13 @@ export type PaginatedStudent = {
   class_level_id: number
 }
 
+export type StudentInput = {
+  nisn: string
+  student_number: string
+  full_name: string
+  class_level_id: number
+}
+
 export type PaginatedStudentsResponse = {
   data: PaginatedStudent[]
   meta: {
@@ -830,16 +837,13 @@ export async function fetchStudentBills(
  * The response is the stored row joined to its level, which is the only place
  * the new student's `id` (the primary key every payment needs) comes from.
  */
-export async function createStudent(input: {
-  nisn: string
-  student_number: string
-  full_name: string
-  class_level_id: number
-}): Promise<{ id: number; student_number: string; nisn: string; full_name: string; class_level: string }> {
-  const { data } = await api.post<{ data: { id: number; student_number: string; nisn: string; full_name: string; class_level: string } }>(
-    '/admin/siswa',
-    input,
-  )
+export async function createStudent(input: StudentInput): Promise<PaginatedStudent> {
+  const { data } = await api.post<{ data: PaginatedStudent }>('/admin/siswa', input)
+  return data.data
+}
+
+export async function updateStudent(studentId: number, input: StudentInput): Promise<PaginatedStudent> {
+  const { data } = await api.put<{ data: PaginatedStudent }>(`/admin/siswa/${studentId}`, input)
   return data.data
 }
 

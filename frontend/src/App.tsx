@@ -26,7 +26,8 @@ import {
   createTreasurer,
   deleteSchoolFavicon,
   fetchAcademicYears,
-createStudent,
+  createStudent,
+  updateStudent,
   fetchAccount,
   fetchActivityLogs,
   fetchPaymentReport,
@@ -209,6 +210,7 @@ function App() {
   const [studentPage, setStudentPage] = useState(1);
   const [studentSearch, setStudentSearch] = useState("");
   const [selected, setSelected] = useState<Student | null>(null);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [modal, setModal] = useState<"payment" | "student" | "receipt" | null>(
     null,
   );
@@ -1071,10 +1073,11 @@ const sppPeriodsQuery = useQuery({
   const paginatedStudents = serverStudents.map((serverStudent) => {
     const local = students.find((s) => String(s.dbId) === String(serverStudent.id));
     return {
-      id: String(serverStudent.id),
+      id: serverStudent.student_number,
       dbId: serverStudent.id,
       name: serverStudent.full_name,
       className: serverStudent.class_level,
+      classLevelId: serverStudent.class_level_id,
       nisn: serverStudent.nisn,
       paid: local?.paid ?? [],
       sppArrears: local?.sppArrears,
@@ -1489,40 +1492,46 @@ const sppPeriodsQuery = useQuery({
       setPdfLoading(false);
     }
   }
-  async function addStudent(event: React.FormEvent<HTMLFormElement>) {
+  async function saveStudent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const className = String(form.get("className"));
-    const level = classLevelRows.find((item) => item.name === className);
-    if (!level) {
-      setModal(null);
+    const classLevelId = Number(form.get("classLevelId"));
+    if (!Number.isInteger(classLevelId) || !classLevelRows.some((level) => level.id === classLevelId)) {
       setToast("Tingkat kelas tidak ditemukan. Muat ulang halaman lalu coba lagi.");
       return;
     }
 
     setStudentBusy(true);
     try {
-      await createStudent({
+      const input = {
         nisn: String(form.get("nisn")).trim(),
         student_number: String(form.get("id")).trim(),
         full_name: String(form.get("name")).trim(),
-        class_level_id: level.id,
-      });
+        class_level_id: classLevelId,
+      };
+      if (editingStudent) {
+        if (!editingStudent.dbId) {
+          setToast("ID siswa tidak ditemukan. Muat ulang halaman lalu coba lagi.");
+          return;
+        }
+        await updateStudent(editingStudent.dbId, input);
+      } else {
+        await createStudent(input);
+      }
+
       setModal(null);
-      // Refetch rather than pushing a local row: the portal response is what
-      // carries the student's primary key, and a locally invented one has none.
-      // Without it every payment attempt on the new record is refused.
+      setEditingStudent(null);
+      await queryClient.invalidateQueries({ queryKey: ["paginated-students"] });
       await queryClient.invalidateQueries({ queryKey: ["portal-data"] });
-      setToast("Data siswa berhasil ditambahkan.");
+      setToast(editingStudent ? "Data siswa berhasil diperbarui." : "Data siswa berhasil ditambahkan.");
     } catch (error) {
-      setModal(null);
       setToast(
         validationMessage(error, "nisn") ??
           validationMessage(error, "student_number") ??
           validationMessage(error, "full_name") ??
           validationMessage(error, "class_level_id") ??
           (isNetworkFailure(error)
-            ? "Server tidak dapat dihubungi. Siswa belum tersimpan."
+            ? "Server tidak dapat dihubungi. Perubahan data siswa belum tersimpan."
             : "Data siswa gagal disimpan."),
       );
     } finally {
@@ -2234,7 +2243,10 @@ async function handlePhotoUpload(file: File) {
             {effectivePage === "siswa" && (
               <button
                 className="button button-primary"
-                onClick={() => setModal("student")}
+                onClick={() => {
+                  setEditingStudent(null);
+                  setModal("student");
+                }}
               >
                 <Plus size={17} /> Tambah siswa
               </button>
@@ -2284,6 +2296,10 @@ async function handlePhotoUpload(file: File) {
                 setStudentPage(1);
               }}
               onPay={openPayment}
+              onEdit={(student) => {
+                setEditingStudent(student);
+                setModal("student");
+              }}
               onReport={(student, mode, printWindow) =>
                 void exportStudentReport(student, mode, printWindow)
               }
@@ -2518,10 +2534,10 @@ async function handlePhotoUpload(file: File) {
       )}
       {modal === "student" && (
         <StudentModal
-          modal={modal}
           setModal={setModal}
-          classLevels={classLevels}
-          addStudent={addStudent}
+          classLevels={classLevelRows}
+          student={editingStudent}
+          onSubmit={saveStudent}
           busy={studentBusy}
         />
       )}
