@@ -847,6 +847,10 @@ export async function updateStudent(studentId: number, input: StudentInput): Pro
   return data.data
 }
 
+export async function deleteStudent(studentId: number): Promise<void> {
+  await api.delete(`/admin/siswa/${studentId}`)
+}
+
 export type Treasurer = {
   id: number
   name: string

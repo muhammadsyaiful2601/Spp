@@ -113,6 +113,48 @@ class StudentController extends Controller
         return response()->json(['data' => $updated]);
     }
 
+    public function destroy(Request $request, int $student): JsonResponse
+    {
+        $existing = DB::table('students')->where('id', $student)->first();
+        abort_unless($existing, 404);
+
+        // A student who already has payment history cannot be erased: the
+        // payment_transactions foreign key uses restrictOnDelete(), so the
+        // database would reject it anyway. Check first so the message is clear.
+        $hasPayments = DB::table('payment_transactions')
+            ->where('student_id', $student)
+            ->exists();
+        if ($hasPayments) {
+            return response()->json([
+                'message' => "Siswa {$existing->full_name} sudah memiliki riwayat pembayaran dan tidak dapat dihapus.",
+                'errors' => [
+                    'student' => ['Data siswa ini tercatat dalam transaksi pembayaran. Hapus dulu transaksinya atau nonaktifkan siswa alih-alih menghapusnya.'],
+                ],
+            ], 422);
+        }
+
+        DB::table('students')->where('id', $student)->delete();
+
+        ActivityLogger::record(
+            'siswa.hapus',
+            'siswa',
+            "Menghapus data siswa {$existing->full_name} ({$existing->nisn}).",
+            [
+                'subject_type' => 'student',
+                'subject_id' => $student,
+                'subject_label' => $existing->full_name,
+                'meta' => [
+                    'nisn' => $existing->nisn,
+                    'student_number' => $existing->student_number,
+                    'full_name' => $existing->full_name,
+                    'class_level_id' => $existing->class_level_id,
+                ],
+            ],
+        );
+
+        return response()->json(['message' => 'Data siswa berhasil dihapus.']);
+    }
+
     public function bills(Request $request, int $student): JsonResponse
     {
         $studentRow = DB::table('students')->where('id', $student)->first();

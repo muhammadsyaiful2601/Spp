@@ -1,3 +1,4 @@
+import axios from "axios";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,6 +29,7 @@ import {
   fetchAcademicYears,
   createStudent,
   updateStudent,
+  deleteStudent,
   fetchAccount,
   fetchActivityLogs,
   fetchPaymentReport,
@@ -1538,6 +1540,33 @@ const sppPeriodsQuery = useQuery({
       setStudentBusy(false);
     }
   }
+
+  async function handleDeleteStudent(student: Student) {
+    if (!window.confirm(`Hapus data siswa "${student.name}"? Tindakan ini tidak dapat dibatalkan.`)) {
+      return;
+    }
+    if (!student.dbId) {
+      setToast("ID siswa tidak ditemukan. Muat ulang halaman lalu coba lagi.");
+      return;
+    }
+    setStudentBusy(true);
+    try {
+      await deleteStudent(student.dbId);
+      await queryClient.invalidateQueries({ queryKey: ["paginated-students"] });
+      await queryClient.invalidateQueries({ queryKey: ["portal-data"] });
+      setToast(`Data siswa ${student.name} berhasil dihapus.`);
+    } catch (error) {
+      setToast(
+        axios.isAxiosError(error) && error.response?.status === 422
+          ? "Tidak dapat menghapus siswa ini karena sudah tercatat dalam transaksi pembayaran."
+          : isNetworkFailure(error)
+            ? "Server tidak dapat dihubungi. Data siswa belum terhapus."
+            : "Data siswa gagal dihapus.",
+      );
+    } finally {
+      setStudentBusy(false);
+    }
+  }
   async function uploadLogo(file?: File) {
     if (!file || logoBusy) return;
     if (
@@ -2300,6 +2329,7 @@ async function handlePhotoUpload(file: File) {
                 setEditingStudent(student);
                 setModal("student");
               }}
+              onDelete={(student) => void handleDeleteStudent(student)}
               onReport={(student, mode, printWindow) =>
                 void exportStudentReport(student, mode, printWindow)
               }

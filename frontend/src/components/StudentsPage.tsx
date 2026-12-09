@@ -6,6 +6,7 @@ import {
   Pencil,
   Printer,
   Search,
+  Trash2,
 } from "lucide-react";
 import type { Student } from "../types";
 import { money } from "../lib/format";
@@ -37,6 +38,7 @@ export function StudentsPage({
   setSearch: (value: string) => void;
   onPay: (student: Student) => void;
   onEdit: (student: Student) => void;
+  onDelete: (student: Student) => void;
   onReport: (
     student: Student,
     mode: "download" | "print",
@@ -160,6 +162,14 @@ export function StudentsPage({
                       }
                     >
                       <Printer size={14} />
+                    </button>
+                    <button
+                      className="button button-table"
+                      aria-label={`Hapus data ${student.name}`}
+                      title="Hapus data siswa"
+                      onClick={() => onDelete(student)}
+                    >
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 </td>
