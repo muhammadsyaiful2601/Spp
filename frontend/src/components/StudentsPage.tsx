@@ -24,6 +24,7 @@ export function StudentsPage({
   setSearch,
   onPay,
   onEdit,
+  onDelete,
   onReport,
   reportBusy,
 }: {
