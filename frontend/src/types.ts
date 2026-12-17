@@ -24,6 +24,13 @@ export type Student = {
   nonSppArrears?: number;
   sppUnpaidCount?: number;
   sppTotalCount?: number;
+  /** Detail tagihan non-SPP yang masih menunggak, untuk dicetak pada laporan. */
+  nonSppBillDetails?: {
+    position: string;
+    amountDue: number;
+    amountPaid: number;
+    remaining: number;
+  }[];
   nisn: string;
   dbId?: number;
   classLevelId?: number;
@@ -36,6 +43,8 @@ export type Transaction = {
   date: string;
   amount: number;
   status: string;
+  /** Metode pembayaran: Tunai / Transfer / QRIS. */
+  paymentMethod?: string;
   /** ISO timestamp of when the payment was recorded; drives the month filter. */
   paidAt?: string;
   /** Present on report rows, which join the student's class. */
@@ -48,6 +57,8 @@ export type Profile = {
   address: string;
   phone: string;
   email: string;
+  /** Website sekolah (opsional, disembunyikan jika kosong). */
+  website?: string;
   note: string;
   logo: string;
   favicon: string;
@@ -57,8 +68,9 @@ export type Profile = {
   bankName: string;
   bankAccountNumber: string;
   bankAccountHolder: string;
-  /** School website (optional). */
-  website?: string;
+  /** Nama dan jabatan penandatangan laporan (diambil dari pengaturan sekolah). */
+  signatoryName?: string | null;
+  signatoryTitle?: string | null;
   /** Receipt layout template (optional, defaults to `standard`). */
   receipt_template?: string;
 };

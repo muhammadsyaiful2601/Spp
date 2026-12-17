@@ -606,6 +606,7 @@ td strong { color: #435148; font-size: 9px; font-weight: 600; }
 .receipt-details .receipt-line:last-child { border-bottom: 0; }
 .receipt-details .receipt-line > span { flex: 0 0 37%; color: #849088; }
 .receipt-details .receipt-line strong { flex: 1; color: #405348; font-size: 10px; overflow-wrap: anywhere; }
+.receipt-details .receipt-payment-item { padding: 5px 0; }
 .receipt-total { align-items: center; gap: 12px; padding: 15px 16px; margin-top: 13px; border: 0; border-radius: 7px; color: #eaf3ec; background: #244f3b; }
 .receipt-total > div { display: grid; gap: 4px; min-width: 0; }
 .receipt-total span { color: #c6d8cb; font-size: 10px; }
@@ -636,11 +637,20 @@ td strong { color: #435148; font-size: 9px; font-weight: 600; }
 @media (max-width: 620px) { .academic-year, .topbar-date { display: none; }.topbar { padding-inline: 14px; }.page-content { padding: 22px 14px 20px; }.page-heading { align-items: flex-start; flex-direction: column; gap: 13px; margin-bottom: 17px; }.page-heading h1 { font-size: 22px; }.page-heading > .button { align-self: stretch; }.metrics-grid { gap: 8px; }.metric-card { min-height: 118px; padding: 12px; }.metric-card > strong { font-size: 17px; }.metric-top { font-size: 9px; }.metric-icon { width: 28px; height: 28px; }.dashboard-grid, .dashboard-bottom { grid-template-columns: 1fr; }.revenue-panel, .status-panel { min-height: unset; }.bar-chart { height: 132px; gap: 5px; }.dashboard-grid { gap: 9px; }.donut-wrap { justify-content: center; }.transaction-panel .table-wrap { margin-right: 0; }.dashboard-bottom { gap: 9px; }.footer { padding: 12px 14px 15px; font-size: 7px; }.list-toolbar { padding: 14px; }.toolbar-controls { flex-wrap: wrap; }.toolbar-controls > * { flex: 1; }.search-box { min-width: 100%; }.search-box input { flex: 1; width: auto; }.table-wrap table { min-width: 730px; }.table-footer { padding-inline: 13px; }.payment-layout { grid-template-columns: 1fr; }.payment-search-panel { padding: 14px; }.student-results { grid-template-columns: 1fr 1fr; column-gap: 8px; }.student-result { min-width: 0; }.student-result > svg { display: none; }.billing-panel { padding: 15px; }.billing-header { align-items: flex-start; flex-direction: column; }.billing-summary { gap: 14px; flex-wrap: wrap; }.billing-summary > button { margin-left: 0; }.bill-months { grid-template-columns: repeat(3,1fr); }.report-summary { grid-template-columns: 1fr; gap: 8px; }.report-total { grid-template-columns: 1fr auto; align-items: center; }.report-total small { grid-column: 1 / -1; }.report-filter-strip { flex-wrap: wrap; gap: 9px 14px; padding-inline: 13px; }.report-filter-strip button { margin-left: 0; }.settings-content { padding: 16px 13px; }.settings-title { flex-direction: column; }.semester-cards { gap: 7px; }.semester-cards article { padding: 9px; }.semester-head { flex-direction: column; }.semester-date { font-size: 7px; }.semester-months { gap: 2px; }.semester-months span { font-size: 7px; }.tariff-row { grid-template-columns: 1fr 1fr .45fr; padding-inline: 8px; gap: 5px; }.money-input { width: 100%; }.tariff-header > span { font-size: 7px !important; }.active-badge { font-size: 7px; }.settings-actions { align-items: flex-end; }.maintenance-layout { grid-template-columns: 1fr; }.maintenance-message { grid-column: 1; }.maintenance-card { padding: 15px; }.profile-layout { grid-template-columns: 1fr; }.profile-form { padding: 15px; }.favicon-field { flex-wrap: wrap; }.favicon-tab { margin-left: 0; max-width: 100%; }.favicon-actions { flex-wrap: wrap; }.profile-aside { max-width: 100%; }.mini-receipt { max-width: 380px; }.form-grid { gap: 10px; }.profile-actions { align-items: flex-start; flex-direction: column; }.profile-actions .button { align-self: flex-end; }.month-grid { grid-template-columns: repeat(3,1fr); }.modal { padding: 16px; }.modal-backdrop { padding: 10px; }.toast { right: 12px; bottom: 12px; } }
 .cost-delete-button { flex: 0 0 25px; color: #a65c53; }
 .cost-delete-button:hover:not(:disabled) { color: #fff; background: #a65c53; }
+.payment-cost-list { display: grid; gap: 9px; }
+.payment-cost-item { display: grid; gap: 6px; padding: 9px; border: 1px solid #e8ede8; border-radius: 6px; }
+.payment-cost-row { display: flex; align-items: center; gap: 6px; }
+.payment-cost-row select { flex: 1; min-width: 0; }
+.payment-cost-remove { flex: 0 0 30px; border: 1px solid #e5eae5; }
+.payment-cost-installment { display: grid; gap: 6px; }
+.payment-cost-installment label { color: #637168; font-size: 9px; font-weight: 600; }
+.payment-add-cost { justify-self: start; height: 31px; font-size: 9px; }
+.receipt-modal .modal-actions { flex-wrap: wrap; }
 
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm;
+    margin: 15mm;
   }
 
   /* The application itself is removed from the document, not merely made

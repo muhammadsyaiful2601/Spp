@@ -14,8 +14,14 @@ use Illuminate\Support\Str;
  * TIDAK dipanggil dari DatabaseSeeder agar `migrate --seed` dan test suite
  * tetap memakai data minimal yang cepat dan deterministik.
  *
+ * Mengisi pula tahun ajaran yang aktif dengan tagihan dan pembayaran dummy
+ * untuk semua siswa dan semua tingkat kelas, agar output laporan default
+ * (tahun ajaran aktif) dapat divalidasi saat pengujian dan jelas mana yang
+ * sesuai.
+ *
  * Idempoten: menghapus baris dummy run sebelumnya sebelum mengisi ulang,
- * sehingga aman dijalankan berulang kali.
+ * sehingga aman dijalankan berulang kali. Data referensi tahun aktif
+ * (periode dan tarif) tidak disentuh.
  */
 class DummyHistorySeeder extends Seeder
 {
@@ -60,6 +66,7 @@ class DummyHistorySeeder extends Seeder
         $students = $this->seedStudents($levels, $now);
         $this->seedSppBills($historyYears, $yearIds, $students, $adminId, $now);
         $this->seedNonSppBills($historyYears, $yearIds, $students, $adminId, $now);
+        $this->seedActiveYear($students, $adminId, $now);
     }
 
     /**
@@ -280,6 +287,150 @@ class DummyHistorySeeder extends Seeder
             'amount' => $amount, 'paid_at' => $paidAt ?? $now,
             'created_at' => $now, 'updated_at' => $now,
         ]);
+    }
+
+    /**
+     * Buat tagihan dan pembayaran dummy untuk tahun ajaran yang sedang aktif,
+     * menggunakan periode SPP dan tarif non-SPP yang sudah ada. Dipakai agar
+     * laporan default (tahun ajaran aktif) punya data yang dapat dicek saat
+     * pengujian untuk semua siswa dan semua tingkat kelas.
+     */
+    private function seedActiveYear(array $students, int $adminId, Carbon $now): void
+    {
+        $year = DB::table('academic_years')->where('is_active', true)->first();
+        abort_if($year === null, 500, 'Tahun ajaran aktif tidak ditemukan. Jalankan migrasi referensi dulu.');
+
+        $yearId = (int) $year->id;
+        $periods = DB::table('spp_periods')->where('academic_year_id', $yearId)->get();
+        abort_if($periods->isEmpty(), 500, 'Periode SPP tahun ajaran aktif belum diatur.');
+
+        $positions = DB::table('payment_positions')->where('is_active', true)->get(['id', 'type', 'name']);
+        $rates = DB::table('position_rates')->where('academic_year_id', $yearId)->get();
+
+        $calendar = [
+            'name' => $year->name,
+            'start' => (int) $year->start_year,
+            'end' => (int) $year->end_year,
+        ];
+
+        foreach ($students as $student) {
+            $this->seedActiveYearSppBills($student, $calendar, $periods, $adminId, $now);
+            $this->seedActiveYearNonSppBills($student, $calendar, $positions, $rates, $adminId, $now);
+        }
+    }
+
+    private function seedActiveYearSppBills(array $student, array $calendar, $periods, int $adminId, Carbon $now): void
+    {
+        $yearId = DB::table('academic_years')->where('is_active', true)->value('id');
+        $roll = ($student['seq'] * 31 + $calendar['start']) % 10;
+        $paidCount = $roll < 7 ? 12 : ($roll < 9 ? 8 : 0);
+
+        foreach (self::ACADEMIC_ORDER as $position => $month) {
+            $period = $periods->first(fn ($p) => $p->class_level_id === $student['class_level_id']
+                && $p->month_start <= $month && $p->month_end >= $month);
+            if (! $period) {
+                continue;
+            }
+            $calendarYear = $month >= 7 ? $calendar['start'] : $calendar['end'];
+            $isPaid = $position < $paidCount;
+            $paidAt = $isPaid
+                ? Carbon::create($calendarYear, $month, 5 + ($student['seq'] % 20), 9 + ($student['seq'] % 8), 15)
+                : null;
+
+            $billId = DB::table('spp_bills')->insertGetId([
+                'student_id' => $student['id'], 'academic_year_id' => $yearId,
+                'month' => $month, 'calendar_year' => $calendarYear,
+                'amount' => $period->monthly_amount,
+                'status' => $isPaid ? 'lunas' : 'belum_bayar', 'paid_at' => $paidAt,
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+
+            if ($isPaid) {
+                $this->insertTransaction(
+                    $student['id'], $adminId, 'spp', $billId,
+                    ['bill_ids' => [$billId], 'months' => [$month], 'dummy' => true],
+                    (float) $period->monthly_amount, $paidAt, $now
+                );
+            }
+        }
+    }
+
+    private function seedActiveYearNonSppBills(array $student, array $calendar, $positions, $rates, int $adminId, Carbon $now): void
+    {
+        $yearId = DB::table('academic_years')->where('is_active', true)->value('id');
+
+        foreach ($rates as $rate) {
+            if ($rate->class_level_id !== $student['class_level_id']) {
+                continue;
+            }
+            $position = $positions->firstWhere('id', $rate->payment_position_id);
+            $roll = ($student['seq'] * 17 + $rate->payment_position_id + $calendar['start']) % 10;
+
+            if ($position->type === 'cicilan') {
+                $this->seedActiveYearInstallment($student, $rate, $position, $roll, $calendar, $adminId, $now);
+                continue;
+            }
+
+            $isPaid = $roll < 8;
+            $paidAt = $isPaid ? Carbon::create($calendar['start'], 8, 10 + ($student['seq'] % 15), 10, 0) : null;
+            $billId = DB::table('non_spp_bills')->insertGetId([
+                'student_id' => $student['id'], 'position_rate_id' => $rate->id,
+                'amount_due' => $rate->amount, 'amount_paid' => $isPaid ? $rate->amount : 0,
+                'status' => $isPaid ? 'lunas' : 'belum_bayar',
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+
+            if ($isPaid) {
+                $this->insertTransaction(
+                    $student['id'], $adminId, 'non_spp', $billId,
+                    ['position' => $position->name, 'position_rate_id' => $rate->id, 'dummy' => true],
+                    (float) $rate->amount, $paidAt, $now
+                );
+            }
+        }
+    }
+
+    private function seedActiveYearInstallment(array $student, $rate, $position, int $roll, array $calendar, int $adminId, Carbon $now): void
+    {
+        $due = (float) $rate->amount;
+        $parts = 3;
+        $perPart = round($due / $parts);
+
+        if ($roll < 6) {
+            $billId = DB::table('non_spp_bills')->insertGetId([
+                'student_id' => $student['id'], 'position_rate_id' => $rate->id,
+                'amount_due' => $due, 'amount_paid' => $due, 'status' => 'lunas',
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            for ($k = 0; $k < $parts; $k++) {
+                $amount = $k === $parts - 1 ? $due - $perPart * ($parts - 1) : $perPart;
+                $this->insertTransaction(
+                    $student['id'], $adminId, 'non_spp', $billId,
+                    ['position' => $position->name, 'position_rate_id' => $rate->id, 'installment' => $k + 1, 'dummy' => true],
+                    $amount, Carbon::create($calendar['start'], 9 + $k, 12, 10, 30), $now
+                );
+            }
+        } elseif ($roll < 8) {
+            $paidCount = 1 + ($student['seq'] % 2);
+            $billId = DB::table('non_spp_bills')->insertGetId([
+                'student_id' => $student['id'], 'position_rate_id' => $rate->id,
+                'amount_due' => $due, 'amount_paid' => $perPart * $paidCount, 'status' => 'sebagian',
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            for ($k = 0; $k < $paidCount; $k++) {
+                $this->insertTransaction(
+                    $student['id'], $adminId, 'non_spp', $billId,
+                    ['position' => $position->name, 'position_rate_id' => $rate->id, 'installment' => $k + 1, 'dummy' => true],
+                    (float) $perPart, Carbon::create($calendar['start'], 9 + $k, 12, 10, 30), $now
+                );
+            }
+        } else {
+            DB::table('non_spp_bills')->insert([
+                'student_id' => $student['id'], 'position_rate_id' => $rate->id,
+                'amount_due' => $due, 'amount_paid' => 0, 'status' => 'belum_bayar',
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
     }
 
     /**

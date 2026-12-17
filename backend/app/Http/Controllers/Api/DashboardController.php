@@ -73,6 +73,7 @@ class DashboardController extends Controller
                     'position_rates.id',
                     'position_rates.class_level_id',
                     'position_rates.amount',
+                    'payment_positions.name as position_name',
                 ])
             : collect();
         $nonSppBills = $yearId
@@ -100,6 +101,7 @@ class DashboardController extends Controller
                 $months = [];
                 $arrears = 0.0;
                 $nonSppArrears = 0.0;
+                $nonSppBillDetails = [];
                 $unpaidCount = 0;
                 $totalCount = 0;
                 foreach (range(1, 12) as $month) {
@@ -129,7 +131,16 @@ class DashboardController extends Controller
                     $bill = $nonSppBills->get("{$student->id}:{$rate->id}");
                     $amountDue = (float) ($bill->amount_due ?? $rate->amount);
                     $amountPaid = (float) ($bill->amount_paid ?? 0);
-                    $nonSppArrears += max(0, $amountDue - $amountPaid);
+                    $remaining = max(0, $amountDue - $amountPaid);
+                    $nonSppArrears += $remaining;
+                    if ($remaining > 0) {
+                        $nonSppBillDetails[] = [
+                            'position' => (string) ($rate->position_name ?? ''),
+                            'amount_due' => $amountDue,
+                            'amount_paid' => $amountPaid,
+                            'remaining' => $remaining,
+                        ];
+                    }
                 }
 
                 return [
@@ -142,6 +153,7 @@ class DashboardController extends Controller
                     'non_spp_arrears' => $nonSppArrears,
                     'spp_unpaid_count' => $unpaidCount,
                     'spp_total_count' => $totalCount,
+                    'non_spp_bill_details' => $nonSppBillDetails,
                     // Academic order: Jul..Dec then Jan..Jun, matching the UI month grid.
                     'paid_months' => collect($months)
                         ->map(fn ($month) => $month >= 7 ? $month - 7 : $month + 5)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ModalKind, Profile, Student, Transaction } from "../types";
+import type { Profile, Student, Transaction } from "../types";
 import type { AuthUser } from "../api";
 import { Download, Printer, X } from "lucide-react";
 import { money } from "../lib/format";
@@ -109,18 +109,19 @@ function placeFromAddress(address: string): string {
 export function ReceiptModal({
   profile,
   receiptTransaction,
+  receiptTransactions,
   receiptStudent,
   receiptClassName,
-  setModal,
+  onClose,
   currentUser,
 }: {
-  modal: ModalKind;
   profile: Profile;
   receiptTransaction: Transaction;
+  receiptTransactions: Transaction[];
   /** Full student record when found, so NIS/NISN can be printed too. */
   receiptStudent?: Student;
   receiptClassName?: string;
-  setModal: (value: ModalKind) => void;
+  onClose: () => void;
   currentUser: AuthUser | null;
 }) {
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -195,7 +196,13 @@ export function ReceiptModal({
     ? `NIP. ${currentUser.nip.trim()}`
     : "NIP. .............................";
   const className = receiptStudent?.className || receiptClassName;
-  const amount = receiptTransaction.amount;
+  const amount = receiptTransactions.reduce(
+    (total, transaction) => total + transaction.amount,
+    0,
+  );
+  const transactionNumbers = receiptTransactions
+    .map((transaction) => transaction.id)
+    .join(" · ");
 
   async function downloadPDF() {
     const receiptElement = receiptRef.current;
@@ -237,7 +244,9 @@ export function ReceiptModal({
       const x = (pdf.internal.pageSize.getWidth() - imgWidth) / 2;
 
       pdf.addImage(imgData, "PNG", x, margin, imgWidth, imgHeight);
-      pdf.save(`kuitansi-${receiptTransaction.id}.pdf`);
+      pdf.save(
+        `kuitansi${receiptTransactions.length > 1 ? "-gabungan" : ""}-${receiptTransaction.id}.pdf`,
+      );
     } catch {
       setPdfError("PDF kuitansi gagal dibuat. Silakan coba lagi.");
     } finally {
@@ -270,7 +279,7 @@ export function ReceiptModal({
           <button
             className="icon-button"
             aria-label="Tutup"
-            onClick={() => setModal(null)}
+            onClick={onClose}
           >
             <X size={19} />
           </button>
@@ -300,8 +309,8 @@ export function ReceiptModal({
           </div>
           <div className="receipt-reference">
             <div>
-              <span>Nomor kuitansi</span>
-              <strong>{receiptTransaction.id}</strong>
+              <span>{receiptTransactions.length > 1 ? "Nomor transaksi" : "Nomor kuitansi"}</span>
+              <strong>{transactionNumbers}</strong>
             </div>
             <div>
               <span>Tanggal cetak</span>
@@ -331,10 +340,25 @@ export function ReceiptModal({
                 <strong>{className}</strong>
               </div>
             )}
-            <div className="receipt-line">
-              <span>Rincian pembayaran</span>
-              <strong>{receiptTransaction.detail}</strong>
-            </div>
+            {receiptTransactions.length === 1 ? (
+              <div className="receipt-line">
+                <span>Rincian pembayaran</span>
+                <strong>{receiptTransaction.detail}</strong>
+              </div>
+            ) : (
+              <>
+                <div className="receipt-line">
+                  <span>Rincian pembayaran ({receiptTransactions.length} pos)</span>
+                  <strong>Jumlah</strong>
+                </div>
+                {receiptTransactions.map((transaction) => (
+                  <div className="receipt-line receipt-payment-item" key={transaction.id}>
+                    <span>{transaction.detail}</span>
+                    <strong>{money(transaction.amount)}</strong>
+                  </div>
+                ))}
+              </>
+            )}
             <div className="receipt-line">
               <span>Tanggal transaksi</span>
               <strong>
@@ -399,7 +423,7 @@ export function ReceiptModal({
         <div className="modal-actions no-print">
           <button
             className="button button-outline"
-            onClick={() => setModal(null)}
+            onClick={onClose}
           >
             Tutup
           </button>

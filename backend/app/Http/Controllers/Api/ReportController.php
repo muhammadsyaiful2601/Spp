@@ -37,6 +37,7 @@ class ReportController extends Controller
             'class_level_id' => ['nullable', 'integer', 'exists:class_levels,id'],
             'student_id' => ['nullable', 'integer', 'exists:students,id'],
             'month' => ['nullable', 'integer', 'between:1,12'],
+            'semester' => ['nullable', 'string', 'in:ganjil,genap'],
         ]);
 
         $yearId = $filters['academic_year_id']
@@ -50,6 +51,7 @@ class ReportController extends Controller
                 'payment_transactions.transaction_number',
                 'payment_transactions.type',
                 'payment_transactions.amount',
+                'payment_transactions.payment_method',
                 'payment_transactions.paid_at',
                 'payment_transactions.details',
                 'students.id as student_id',
@@ -67,6 +69,16 @@ class ReportController extends Controller
             $query->whereMonth('payment_transactions.paid_at', $filters['month']);
         }
 
+        // Semester scope: Ganjil = Jul–Des (7–12), Genap = Jan–Jun (1–6).
+        // A semester and a month filter are independent; when both are set the
+        // intersection applies (a semester narrowed to one month).
+        if ($filters['semester'] ?? null) {
+            $months = $filters['semester'] === 'ganjil'
+                ? [7, 8, 9, 10, 11, 12]
+                : [1, 2, 3, 4, 5, 6];
+            $query->whereIn(DB::raw('MONTH(payment_transactions.paid_at)'), $months);
+        }
+
         $rows = $query
             ->orderByDesc('payment_transactions.paid_at')
             ->orderByDesc('payment_transactions.id')
@@ -81,6 +93,7 @@ class ReportController extends Controller
                 'type' => $row->type,
                 'detail' => PaymentTransactionQuery::describe($row->type, $row->details),
                 'amount' => (float) $row->amount,
+                'payment_method' => $row->payment_method,
                 'status' => 'Lunas',
                 'paid_at' => $row->paid_at,
                 'date' => PaymentTransactionQuery::formatDate($row->paid_at),

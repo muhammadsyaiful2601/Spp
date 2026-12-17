@@ -21,6 +21,19 @@ function rupiah(amount: number): string {
   }).format(amount);
 }
 
+function paymentMethodLabel(method?: string | null): string {
+  switch (method) {
+    case "tunai":
+      return "Tunai";
+    case "transfer":
+      return "Transfer";
+    case "qris":
+      return "QRIS";
+    default:
+      return "-";
+  }
+}
+
 function titleCaseWords(value: string): string {
   return value
     .replace(/\s+/g, " ")
@@ -73,6 +86,9 @@ export function printStudentReportPage({
   const totalPaid = transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
   const sppArrears = student.sppArrears ?? 0;
   const nonSppArrears = student.nonSppArrears ?? 0;
+  const totalArrears = Math.max(0, sppArrears + nonSppArrears);
+  const totalDue = totalPaid + totalArrears;
+  const isFullyPaid = totalArrears === 0;
   const historyRows = transactions.length
     ? transactions.map((transaction, index) => `
         <tr>
@@ -81,9 +97,10 @@ export function printStudentReportPage({
           <td>${escapeHtml(transaction.detail)}</td>
           <td>${escapeHtml(transaction.date)}</td>
           <td class="amount">${escapeHtml(rupiah(transaction.amount))}</td>
+          <td>${escapeHtml(paymentMethodLabel(transaction.paymentMethod))}</td>
           <td>${escapeHtml(transaction.status)}</td>
         </tr>`).join("")
-    : '<tr><td colspan="6" class="empty">Belum ada transaksi pembayaran</td></tr>';
+    : '<tr><td colspan="7" class="empty">Belum ada transaksi pembayaran</td></tr>';
   
   // Gunakan logoDataUrl (base64) agar logo bisa tampil di window print baru
   // tanpa bergantung pada CORS atau session cookie.
@@ -107,9 +124,13 @@ export function printStudentReportPage({
   const contact = [
     school.phone.trim() && `Telp. ${school.phone.trim()}`,
     school.email.trim() && `Email: ${school.email.trim()}`,
-  ].filter(Boolean).map(escapeHtml).join(" · ");
-  const roleLabel = user?.role === "pimpinan" ? "Pimpinan Sekolah" : "Petugas Keuangan";
-  const signerName = user?.name?.trim() ?? "";
+    school.website?.trim() && `Website: ${school.website.trim()}`,
+  ].filter((value): value is string => Boolean(value)).map(escapeHtml).join(" · ");
+  // Jabatan dan nama penandatangan diambil dari pengaturan profil sekolah
+  // (misalnya Kepala Sekolah / Bendahara), bukan dari username login petugas.
+  const roleLabel = school.signatoryTitle?.trim()
+    || (user?.role === "pimpinan" ? "Pimpinan Sekolah" : "Petugas Keuangan");
+  const signerName = school.signatoryName?.trim() ?? "";
   // Printed when the account has one; the blank rule is kept for anyone without.
   const nipValue = user?.nip?.trim() ?? "";
   const nipLine = nipValue
@@ -138,6 +159,52 @@ export function printStudentReportPage({
         </table>
       </div>`
     : "";
+  const statusBanner = isFullyPaid
+    ? '<div class="status-banner">✓ STATUS: LUNAS (TERBAYAR PENUH)</div>'
+    : "";
+  const officialStamp = isFullyPaid
+    ? `<div class="official-stamp">
+        <strong>LUNAS</strong>
+        <span>TGL: ${escapeHtml(signDate)}</span>
+        <span>${escapeHtml(institutionName || "PORTAL KEUANGAN SEKOLAH")}</span>
+      </div>`
+    : "";
+  const paymentDetails = `
+          <h2>Ringkasan Pembayaran</h2>
+          <table>
+            <thead><tr><th>Keterangan</th><th>Jumlah</th></tr></thead>
+            <tbody>
+              <tr><td>Total Tagihan</td><td class="amount">${escapeHtml(rupiah(totalDue))}</td></tr>
+              <tr><td>Jumlah Terbayar</td><td class="amount">${escapeHtml(rupiah(totalPaid))}</td></tr>
+              <tr><td>Sisa Tagihan</td><td class="amount">${escapeHtml(`${rupiah(totalArrears)}${isFullyPaid ? " (LUNAS)" : ""}`)}</td></tr>
+              <tr><td>Tunggakan SPP</td><td class="amount">${escapeHtml(sppArrears <= 0 ? "Lunas" : rupiah(sppArrears))}</td></tr>
+              <tr><td>Tunggakan biaya lainnya</td><td class="amount">${escapeHtml(nonSppArrears <= 0 ? "Lunas" : rupiah(nonSppArrears))}</td></tr>
+              <tr><td>Bulan SPP lunas</td><td>${student.sppTotalCount === 0 ? "Belum ada tagihan SPP" : `${student.paid.length} dari ${student.sppTotalCount ?? 12} bulan`}</td></tr>
+            </tbody>
+          </table>
+          ${statusBanner}
+          ${nonSppArrears > 0 && student.nonSppBillDetails?.length
+            ? `<h3 style="margin:16px 0 6px; font-size:13px;">Rincian Tunggakan Biaya Lainnya</h3>
+            <table>
+              <thead><tr><th>Pos Biaya</th><th class="amount">Tagihan</th><th class="amount">Terbayar</th><th class="amount">Masih Tunggak</th></tr></thead>
+              <tbody>
+                ${student.nonSppBillDetails.map((item) => `
+                  <tr>
+                    <td>${escapeHtml(item.position)}</td>
+                    <td class="amount">${escapeHtml(rupiah(item.amountDue))}</td>
+                    <td class="amount">${escapeHtml(rupiah(item.amountPaid))}</td>
+                    <td class="amount">${escapeHtml(rupiah(item.remaining))}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>`
+            : ""
+          }
+          <h2>Riwayat Transaksi</h2>
+          <table>
+            <thead><tr><th>No.</th><th>No. transaksi</th><th>Rincian pembayaran</th><th>Tanggal</th><th>Jumlah</th><th>Metode</th><th>Status</th></tr></thead>
+            <tbody>${historyRows}</tbody>
+            <tfoot><tr><th colspan="4" class="amount">Total pembayaran</th><th class="amount">${escapeHtml(rupiah(totalPaid))}</th><th></th><th></th></tr></tfoot>
+          </table>`;
 
   printWindow.opener = null;
   printWindow.focus();
@@ -147,7 +214,7 @@ export function printStudentReportPage({
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Laporan siswa - ${escapeHtml(student.name)}</title>
+        <title></title>
         <style>
           * { box-sizing: border-box; }
           body { margin: 0; padding: 28px; color: #202820; font: 13px Arial, sans-serif; }
@@ -166,22 +233,36 @@ export function printStudentReportPage({
           th { background: #e8eee9; }
           .amount { text-align: right; white-space: nowrap; }
           .empty { padding: 16px; text-align: center; color: #68736a; }
-          .printed { margin-top: 22px; text-align: right; color: #68736a; font-size: 10px; }
+          .print-footer { display: flex; justify-content: space-between; gap: 12px; color: #68736a; font-size: 9px; }
+          .page-number::after { content: counter(page) " / " counter(pages); }
           .bank { margin: 18px 0 0; padding: 11px 13px; background: #f4f7f3; border: 1px solid #dfe7de; border-radius: 6px; }
           .bank-title { margin: 0 0 7px; color: #475249; font-size: 11px; }
           .bank table { width: 100%; }
           .bank th { width: 34%; background: transparent; font-weight: 700; }
-          .signature { margin: 34px 0 0 auto; width: 260px; font-size: 12px; color: #202820; }
+          .signature { position: relative; margin: 34px 0 0 auto; width: 260px; font-size: 12px; color: #202820; }
           .signature p { margin: 0 0 2px; }
           .signature-space { height: 56px; }
           .signature-name { font-weight: 700; text-decoration: underline; }
-          /* Without an explicit page box the printer driver picks its own default
-             margins, so the usable width is unknown at authoring time. Declaring
-             A4 with 12mm margins pins it at 186mm: the content then lays out at
-             real size instead of being scaled down to fit, which is what made the
-             rows shorter, the text smaller and the whole document a page longer. */
-          @page { size: A4 portrait; margin: 12mm; }
+          .status-banner { margin-top: 8px; padding: 10px 12px; border: 1px solid #CEEAD6; border-radius: 6px; background: #E6F4EA; color: #137333; font-weight: 700; text-align: center; }
+          .official-stamp { position: absolute; z-index: 2; top: 31px; left: 50%; width: 220px; padding: 5px 8px; border: 3px double #137333; border-radius: 6px; background: rgba(255,255,255,.82); color: #137333; opacity: .85; text-align: center; transform: translateX(-50%) rotate(-8deg); }
+          .official-stamp strong { display: block; font-size: 17px; font-weight: 800; letter-spacing: 1.5px; line-height: 1.1; }
+          .official-stamp span { display: block; overflow: hidden; font-size: 7px; line-height: 1.25; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+          @page {
+            size: A4 portrait;
+            margin: 15mm;
+            @top-left-corner { content: none; }
+            @top-left { content: none; }
+            @top-center { content: none; }
+            @top-right { content: none; }
+            @top-right-corner { content: none; }
+            @bottom-left-corner { content: none; }
+            @bottom-left { content: none; }
+            @bottom-center { content: none; }
+            @bottom-right { content: none; }
+            @bottom-right-corner { content: none; }
+          }
           @media print {
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             body { padding: 0; font-size: 10.5px; }
             /* 900px is wider than the 186mm page box; letting it overflow made
                Chrome shrink the entire document to fit, which shrank the text and
@@ -204,7 +285,11 @@ export function printStudentReportPage({
             .bank { margin: 10px 0 0; padding: 7px 9px; }
             .signature { margin-top: 18px; }
             .signature-space { height: 34px; }
-            .printed { margin-top: 10px; }
+            .status-banner { padding: 7px 10px; }
+            .official-stamp { top: 25px; width: 205px; padding: 4px 7px; }
+            .official-stamp strong { font-size: 15px; }
+            .official-stamp span { font-size: 6.5px; }
+            .print-footer { position: fixed; right: 0; bottom: -10mm; left: 0; font-size: 8px; }
           }
         </style>
       </head>
@@ -228,31 +313,19 @@ export function printStudentReportPage({
               <tr><th>NIS</th><td>${escapeHtml(student.id)}</td><th>NISN</th><td>${escapeHtml(student.nisn || "-")}</td></tr>
             </tbody>
           </table>
-          <h2>Ringkasan Pembayaran</h2>
-          <table>
-            <thead><tr><th>Keterangan</th><th>Jumlah</th></tr></thead>
-            <tbody>
-              <tr><td>Total pembayaran tercatat</td><td class="amount">${escapeHtml(rupiah(totalPaid))}</td></tr>
-              <tr><td>Tunggakan SPP</td><td class="amount">${escapeHtml(rupiah(sppArrears))}</td></tr>
-              <tr><td>Tunggakan biaya lainnya</td><td class="amount">${escapeHtml(rupiah(nonSppArrears))}</td></tr>
-              <tr><td>Sisa seluruh tagihan</td><td class="amount">${escapeHtml(rupiah(sppArrears + nonSppArrears))}</td></tr>
-              <tr><td>Bulan SPP lunas</td><td>${student.paid.length} dari ${student.sppTotalCount ?? 12} bulan</td></tr>
-            </tbody>
-          </table>
-          <h2>Riwayat Transaksi</h2>
-          <table>
-            <thead><tr><th>No.</th><th>No. transaksi</th><th>Rincian pembayaran</th><th>Tanggal</th><th>Jumlah</th><th>Status</th></tr></thead>
-            <tbody>${historyRows}</tbody>
-            <tfoot><tr><th colspan="4" class="amount">Total pembayaran</th><th class="amount">${escapeHtml(rupiah(totalPaid))}</th><th></th></tr></tfoot>
-          </table>
+          ${paymentDetails}
           <div class="signature">
             <p>${escapeHtml(place)}, ${escapeHtml(signDate)}</p>
             <p>${escapeHtml(roleLabel)}</p>
             <div class="signature-space"></div>
+            ${officialStamp}
             <p class="signature-name">${escapeHtml(signerName || "\u00a0")}</p>
             <p>${escapeHtml(nipLine)}</p>
           </div>
-          <p class="printed">Dicetak: ${escapeHtml(printedTime)}</p>
+          <footer class="print-footer">
+            <span>Dicetak otomatis oleh sistem pada ${escapeHtml(printedTime)}</span>
+            <span class="page-number"></span>
+          </footer>
         </main>
       </body>
     </html>`);

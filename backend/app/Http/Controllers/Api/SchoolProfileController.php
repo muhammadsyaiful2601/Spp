@@ -24,6 +24,7 @@ class SchoolProfileController extends Controller
             'school_name', 'foundation_name', 'logo_path', 'favicon_path', 'address', 'phone', 'email', 'website',
             'receipt_note', 'theme_primary', 'theme_accent',
             'bank_name', 'bank_account_number', 'bank_account_holder',
+            'signatory_name', 'signatory_title',
         ])]);
     }
 
@@ -63,6 +64,8 @@ class SchoolProfileController extends Controller
             'bank_name' => ['nullable', 'string', 'max:100'],
             'bank_account_number' => ['nullable', 'string', 'max:50', 'regex:/^[0-9]+$/'],
             'bank_account_holder' => ['nullable', 'string', 'max:150'],
+            'signatory_name' => ['nullable', 'string', 'max:100'],
+            'signatory_title' => ['nullable', 'string', 'max:100'],
         ], [
             'bank_account_number.regex' => 'Nomor rekening hanya boleh berisi angka.',
         ]);

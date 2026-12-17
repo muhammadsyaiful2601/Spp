@@ -280,12 +280,16 @@ export type SavedPayment = {
   transaction_number: string
   amount: number
   paid_at: string
+  /** Metode pembayaran: Tunai / Transfer / QRIS. */
+  payment_method?: string
 }
 
 export async function paySpp(input: {
   student_id: number
   academic_year_id: number
   months: number[]
+  /** Metode pembayaran: Tunai / Transfer / QRIS. */
+  payment_method?: string
 }): Promise<SavedPayment> {
   const { data } = await api.post<{ data: SavedPayment }>("/admin/pembayaran/spp", input)
   return data.data
@@ -295,6 +299,8 @@ export async function payNonSpp(input: {
   student_id: number
   position_rate_id: number
   amount: number
+  /** Metode pembayaran: Tunai / Transfer / QRIS. */
+  payment_method?: string
 }): Promise<SavedPayment> {
   const { data } = await api.post<{ data: SavedPayment }>("/admin/pembayaran/non-spp", input)
   return data.data
@@ -471,6 +477,9 @@ export type PublicSchoolProfile = {
   bank_name: string | null
   bank_account_number: string | null
   bank_account_holder: string | null
+  /** Nama dan jabatan penandatangan laporan dari pengaturan sekolah. */
+  signatory_name: string | null
+  signatory_title: string | null
 }
 
 export type SchoolProfile = PublicSchoolProfile & {
@@ -519,6 +528,8 @@ export type SchoolProfileIdentity = {
   bank_name: string | null
   bank_account_number: string | null
   bank_account_holder: string | null
+  signatory_name?: string | null
+  signatory_title?: string | null
   receipt_template?: string | null
 }
 
@@ -604,6 +615,13 @@ export type PortalStudent = {
   non_spp_arrears: number
   spp_unpaid_count: number
   spp_total_count: number
+  /** Detail tagihan non-SPP yang masih menunggak (dikembalikan server untuk laporan). */
+  non_spp_bill_details?: {
+    position: string
+    amount_due: number
+    amount_paid: number
+    remaining: number
+  }[]
   /** Month indexes in academic order (0 = Jul ... 11 = Jun). */
   paid_months: number[]
 }
@@ -618,6 +636,8 @@ export type PortalTransaction = {
   status: string
   paid_at: string
   date: string
+  /** Metode pembayaran: Tunai / Transfer / QRIS. */
+  payment_method?: string
 }
 
 /** One row of the payment report; adds the class and ids the filters use. */
@@ -647,6 +667,8 @@ export type PaymentReportFilters = {
   classLevelId?: number | null
   studentId?: number | null
   month?: number | null
+  /** `ganjil` = Jul–Des, `genap` = Jan–Jun. Omitted means every month. */
+  semester?: 'ganjil' | 'genap' | null
 }
 
 /**
@@ -665,6 +687,7 @@ export async function fetchPaymentReport(filters: PaymentReportFilters = {}): Pr
   if (filters.classLevelId) params.class_level_id = filters.classLevelId
   if (filters.studentId) params.student_id = filters.studentId
   if (filters.month) params.month = filters.month
+  if (filters.semester) params.semester = filters.semester
 
   const { data } = await api.get<{
     data: PaymentReportRow[]
@@ -685,7 +708,8 @@ export function toTransaction(row: PortalTransaction): Transaction {
     status: row.status,
     paidAt: row.paid_at,
     // Report rows join the student's class; portal rows do not carry it.
-className: "class_name" in row ? (row as PaymentReportRow).class_name : undefined,
+    className: "class_name" in row ? (row as PaymentReportRow).class_name : undefined,
+    paymentMethod: row.payment_method ?? undefined,
   };
 }
 

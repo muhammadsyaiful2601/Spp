@@ -40,6 +40,7 @@ export const initialProfile: Profile = {
   address: "",
   phone: "",
   email: "",
+  website: "",
   note: "",
   logo: "",
   favicon: "",
@@ -48,6 +49,8 @@ export const initialProfile: Profile = {
   bankName: "",
   bankAccountNumber: "",
   bankAccountHolder: "",
+  signatoryName: "",
+  signatoryTitle: "",
 };
 
 export const initialSppRates: number[] = [];

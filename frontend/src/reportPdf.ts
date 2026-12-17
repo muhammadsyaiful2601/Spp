@@ -11,6 +11,13 @@ type ReportStudent = {
   sppArrears: number;
   sppUnpaidCount: number;
   sppTotalCount: number;
+  /** Detail tagihan non-SPP yang masih menunggak, untuk dicetak pada laporan. */
+  nonSppBillDetails?: {
+    position: string;
+    amountDue: number;
+    amountPaid: number;
+    remaining: number;
+  }[];
 };
 
 type ReportTransaction = {
@@ -20,6 +27,8 @@ type ReportTransaction = {
   date: string;
   amount: number;
   status: string;
+  /** Metode pembayaran: Tunai / Transfer / QRIS. */
+  paymentMethod?: string;
   /** Class level, as reported by the server for this row. */
   className?: string;
 };
@@ -30,10 +39,22 @@ type ReportSchool = {
   address: string;
   phone: string;
   email: string;
+  /** Website sekolah (opsional, disembunyikan jika kosong). */
+  website?: string;
+  note: string;
   logo: string;
+  favicon: string;
+  themePrimary: string;
+  themeAccent: string;
+  /** Fixed bank account printed on receipts and reports (never a VA). */
   bankName: string;
   bankAccountNumber: string;
   bankAccountHolder: string;
+  /** Nama dan jabatan penandatangan laporan (diambil dari pengaturan sekolah). */
+  signatoryName?: string | null;
+  signatoryTitle?: string | null;
+  /** Receipt layout template (optional, defaults to `standard`). */
+  receipt_template?: string;
 };
 
 type ReportUser = {
@@ -64,6 +85,24 @@ const ALL_SECTIONS: ReportSections = {
   billStatus: true,
   arrears: true,
 };
+
+/** Academic-order month indices (0 = Jul ... 11 = Jun) for each semester. */
+const SEMESTER_MONTHS: Record<string, number[]> = {
+  ganjil: [0, 1, 2, 3, 4, 5],
+  genap: [6, 7, 8, 9, 10, 11],
+};
+
+function semesterLabel(semester: string | null | undefined): string {
+  if (semester === 'ganjil') return 'Semester Ganjil';
+  if (semester === 'genap') return 'Semester Genap';
+  return '';
+}
+
+function paidInSemester(student: ReportStudent, semester: string | null | undefined): number {
+  if (!semester) return student.paid.length;
+  const wanted = SEMESTER_MONTHS[semester];
+  return student.paid.filter((month) => wanted.includes(month)).length;
+}
 
 /** Fixed bank account printed on reports, or null while any part is missing. */
 type BankAccount = {
@@ -124,6 +163,19 @@ function rupiah(amount: number): string {
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(amount);
+}
+
+function paymentMethodLabel(method?: string | null): string {
+  switch (method) {
+    case "tunai":
+      return "Tunai";
+    case "transfer":
+      return "Transfer";
+    case "qris":
+      return "QRIS";
+    default:
+      return "-";
+  }
 }
 
 function titleCaseWords(value: string): string {
@@ -210,6 +262,97 @@ function fitsAboveFooter(y: number, height: number, pageHeight: number): boolean
   return y + height <= pageHeight - FOOTER_RESERVE;
 }
 
+function drawPaidStatusBadge(
+  pdf: jsPDF,
+  x: number,
+  y: number,
+  width: number,
+): void {
+  const label = "STATUS: LUNAS (TERBAYAR PENUH)";
+  const height = 10;
+  pdf.setFillColor(230, 244, 234);
+  pdf.setDrawColor(206, 234, 214);
+  pdf.setLineWidth(0.35);
+  pdf.roundedRect(x, y, width, height, 2, 2, "FD");
+  pdf.setTextColor(19, 115, 51);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(8);
+  const textWidth = pdf.getTextWidth(label);
+  const groupWidth = textWidth + 8;
+  const textX = x + (width - groupWidth) / 2 + 7;
+  const checkX = textX - 5.5;
+  pdf.setLineWidth(0.7);
+  pdf.line(checkX, y + 5.1, checkX + 1.4, y + 6.5);
+  pdf.line(checkX + 1.4, y + 6.5, checkX + 4.2, y + 3.4);
+  pdf.text(label, textX, y + 6.6);
+  pdf.setTextColor(43, 53, 46);
+  pdf.setLineWidth(0.2);
+}
+
+function drawOfficialStamp(
+  pdf: jsPDF,
+  {
+    centerX,
+    centerY,
+    dateText,
+    institutionName,
+  }: {
+    centerX: number;
+    centerY: number;
+    dateText: string;
+    institutionName: string;
+  },
+): void {
+  const context = pdf.context2d;
+  const width = 66;
+  const height = 18;
+  const radius = 2;
+
+  context.save();
+  context.translate(centerX, centerY);
+  context.rotate((-8 * Math.PI) / 180);
+  context.globalAlpha = 0.85;
+
+  const roundedPath = (inset: number) => {
+    const left = -width / 2 + inset;
+    const top = -height / 2 + inset;
+    const right = width / 2 - inset;
+    const bottom = height / 2 - inset;
+    context.beginPath();
+    context.moveTo(left + radius, top);
+    context.lineTo(right - radius, top);
+    context.arcTo(right, top, right, top + radius, radius);
+    context.lineTo(right, bottom - radius);
+    context.arcTo(right, bottom, right - radius, bottom, radius);
+    context.lineTo(left + radius, bottom);
+    context.arcTo(left, bottom, left, bottom - radius, radius);
+    context.lineTo(left, top + radius);
+    context.arcTo(left, top, left + radius, top, radius);
+    context.closePath();
+  };
+
+  context.fillStyle = "#FFFFFF";
+  context.strokeStyle = "#137333";
+  context.lineWidth = 0.65;
+  roundedPath(0);
+  context.fill();
+  context.stroke();
+  context.lineWidth = 0.3;
+  roundedPath(1.3);
+  context.stroke();
+
+  context.fillStyle = "#137333";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = "bold 12px helvetica";
+  context.fillText("LUNAS", 0, -4, width - 6);
+  context.font = "6px helvetica";
+  context.fillText(`TGL: ${dateText}`, 0, 1.5, width - 6);
+  context.font = "bold 4.5px helvetica";
+  context.fillText(institutionName.toLocaleUpperCase("id-ID"), 0, 6.3, width - 6);
+  context.restore();
+}
+
 /** The 8pt subheading that introduces each extra section, plus its table head. */
 const SECTION_HEADER_HEIGHT = 11;
 
@@ -225,6 +368,7 @@ function drawSignatureBlock(
     place,
     dateText,
     nip,
+    paidStamp,
   }: {
     pageWidth: number;
     pageHeight: number;
@@ -236,6 +380,7 @@ function drawSignatureBlock(
     nip?: string | null;
     place: string;
     dateText: string;
+    paidStamp?: { institutionName: string };
   },
 ): void {
   let signY = startY;
@@ -267,6 +412,14 @@ function drawSignatureBlock(
   pdf.setDrawColor(120, 130, 122);
   pdf.setLineWidth(0.3);
   pdf.line(boxLeft, lineAt, right, lineAt);
+  if (paidStamp) {
+    drawOfficialStamp(pdf, {
+      centerX: boxLeft + boxWidth / 2,
+      centerY: lineAt - 7.5,
+      dateText,
+      institutionName: paidStamp.institutionName,
+    });
+  }
 
   if (showSignerName) {
     pdf.setFont("helvetica", "bold");
@@ -292,6 +445,7 @@ export async function downloadPaymentReport({
   students,
   classFilter,
   monthFilter,
+  semesterFilter = null,
   academicYearLabel,
   mode = "download",
   sections,
@@ -303,6 +457,8 @@ export async function downloadPaymentReport({
   classFilter: string;
   /** Label of the active month filter, e.g. "Januari"; "Semua bulan" for none. */
   monthFilter: string;
+  /** "Semester Ganjil" / "Semester Genap" when a semester filter is active. */
+  semesterFilter?: string | null;
   academicYearLabel: string;
   /**
    * `download` menyimpan berkas PDF, `print` membukanya di tab baru lalu
@@ -410,13 +566,17 @@ export async function downloadPaymentReport({
   });
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9.5);
-  pdf.text(`Tahun Ajaran ${academicYearLabel}`, pageCenter, lineY + 14.5, {
+  const periodLabel = semesterFilter ? semesterLabel(semesterFilter) : monthFilter;
+  const yearLabel = semesterFilter
+    ? `${semesterLabel(semesterFilter)} — Tahun Ajaran ${academicYearLabel}`
+    : `Tahun Ajaran ${academicYearLabel}`;
+  pdf.text(yearLabel, pageCenter, lineY + 14.5, {
     align: "center",
   });
 
   pdf.setFontSize(8);
   pdf.setTextColor(45, 56, 48);
-  pdf.text(`Tingkat kelas: ${classFilter}  ·  Periode: ${monthFilter}`, margin, lineY + 22.5);
+  pdf.text(`Tingkat kelas: ${classFilter}  ·  Periode: ${periodLabel}`, margin, lineY + 22.5);
   pdf.text(
     show.payments
       ? `Dicetak: ${printedAt(now)}  ·  ${transactions.length} transaksi`
@@ -450,9 +610,15 @@ export async function downloadPaymentReport({
   // itself was not printed.
   let recapEnd: number | null = null;
   const totalPaid = transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
-  const totalArrears = filteredStudents.reduce((sum, student) => sum + student.sppArrears, 0);
-  const payingCount = filteredStudents.filter((student) => student.paid.length > 0).length;
-  const arrearsCount = filteredStudents.filter((student) => student.sppUnpaidCount > 0).length;
+  const arrearsStudents = filteredStudents.filter((student) => {
+    const unpaid = semesterFilter
+      ? Math.max(0, 6 - paidInSemester(student, semesterFilter))
+      : student.sppUnpaidCount ?? 0;
+    return unpaid > 0;
+  });
+  const totalArrears = arrearsStudents.reduce((sum, student) => sum + student.sppArrears, 0);
+  const payingCount = filteredStudents.filter((student) => paidInSemester(student, semesterFilter) > 0).length;
+  const arrearsCount = arrearsStudents.length;
   const lunasCount = filteredStudents.length - arrearsCount;
 
   const studentByName = new Map(students.map((student) => [student.name, student]));
@@ -558,18 +724,23 @@ export async function downloadPaymentReport({
     pdf.text("STATUS TAGIHAN SPP SISWA", margin, nextSectionY);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
-    // Spell out the full scope. The bill-status table is a whole-year view of the
-    // SPP bills, so saying "semua bulan" here is honest: it deliberately does not
-    // narrow to one month the way the payment list above it does.
+    // Spell out the full scope. When a semester is chosen the status counts only
+    // that semester's months (Jul–Des for ganjil, Jan–Jun for genap); otherwise
+    // it is a whole-year view, which is honest because it does not narrow to one
+    // month the way the payment list above it does.
+    const billScope = semesterFilter
+      ? `Status tagihan SPP untuk ${semesterLabel(semesterFilter)} (6 bulan)`
+      : 'Status tagihan SPP untuk seluruh bulan tahun ajaran';
     pdf.text(
-      `Tahun ajaran ${academicYearLabel} · Tingkat kelas: ${classFilter} · Status tagihan SPP untuk seluruh bulan tahun ajaran`,
+      `Tahun ajaran ${academicYearLabel} · Tingkat kelas: ${classFilter} · ${billScope}`,
       margin,
       nextSectionY + 6,
     );
     const billStatusRows = filteredStudents.map((student, index) => {
-      const paidCount = student.paid.length;
-      const unpaidCount = student.sppUnpaidCount;
-      const status = student.sppTotalCount === 0
+      const semesterTotal = semesterFilter ? 6 : (student.sppTotalCount ?? 0);
+      const paidCount = paidInSemester(student, semesterFilter);
+      const unpaidCount = Math.max(0, semesterTotal - paidCount);
+      const status = semesterTotal === 0
         ? "Tarif belum diatur"
         : unpaidCount === 0
           ? "Lunas"
@@ -584,7 +755,7 @@ export async function downloadPaymentReport({
         String(index + 1),
         student.name,
         student.className,
-        `${paidCount} / ${student.sppTotalCount}`,
+        `${paidCount} / ${semesterTotal}`,
         status,
       ];
     });
@@ -661,18 +832,27 @@ if (show.arrears) {
     pdf.text("RINCIAN TUNGGAKAN SPP", margin, arrearsY);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
+    const arrearsScope = semesterFilter
+      ? `Bulan SPP yang belum dibayar (${semesterLabel(semesterFilter)}, 6 bulan)`
+      : 'Bulan SPP yang belum dibayar (seluruh tahun ajaran)';
     pdf.text(
-      `Tahun ajaran ${academicYearLabel} · Tingkat kelas: ${classFilter} · Bulan SPP yang belum dibayar (seluruh tahun ajaran)`,
+      `Tahun ajaran ${academicYearLabel} · Tingkat kelas: ${classFilter} · ${arrearsScope}`,
       margin,
       arrearsY + 6,
     );
     const arrearsRows = filteredStudents
-      .filter((student) => (student.sppUnpaidCount ?? 0) > 0)
-      .map((student, index) => [
+      .map((student) => {
+        const unpaid = semesterFilter
+          ? Math.max(0, 6 - paidInSemester(student, semesterFilter))
+          : student.sppUnpaidCount ?? 0;
+        return { student, unpaid };
+      })
+      .filter(({ unpaid }) => unpaid > 0)
+      .map(({ student, unpaid }, index) => [
         String(index + 1),
         student.name,
         student.className,
-        String(student.sppUnpaidCount),
+        String(unpaid),
         rupiah(student.sppArrears),
       ]);
     autoTable(pdf, {
@@ -895,6 +1075,7 @@ export async function downloadStudentReport({
   const contactText = [
     school.phone.trim() && `Telp. ${school.phone.trim()}`,
     school.email.trim() && `Email: ${school.email.trim()}`,
+    school.website?.trim() && `Website: ${school.website.trim()}`,
   ].filter(Boolean).join("  ·  ");
   const logoSize = 24;
   const textCenter = pageWidth / 2;
@@ -951,7 +1132,9 @@ export async function downloadStudentReport({
   const totalPaid = studentTransactions.reduce((sum, transaction) => sum + transaction.amount, 0);
   const sppArrears = student.sppArrears ?? 0;
   const nonSppArrears = student.nonSppArrears ?? 0;
-  const totalArrears = sppArrears + nonSppArrears;
+  const totalArrears = Math.max(0, sppArrears + nonSppArrears);
+  const totalDue = totalPaid + totalArrears;
+  const isFullyPaid = totalArrears === 0;
 
   let infoY = titleY + 15;
   const studentBank = bankAccountOf(school);
@@ -1007,11 +1190,21 @@ export async function downloadStudentReport({
     startY: summaryY + 3,
     head: [["Keterangan", "Jumlah"]],
     body: [
-      ["Total pembayaran tercatat", rupiah(totalPaid)],
-      ["Tunggakan SPP", rupiah(sppArrears)],
-      ["Tunggakan biaya lainnya", rupiah(nonSppArrears)],
-      ["Sisa seluruh tagihan", rupiah(totalArrears)],
-      ["Bulan SPP lunas", `${student.paid.length} dari ${student.sppTotalCount ?? 12} bulan`],
+      ["Total Tagihan", rupiah(totalDue)],
+      ["Jumlah Terbayar", rupiah(totalPaid)],
+      [
+        "Sisa Tagihan",
+        `${rupiah(totalArrears)}${isFullyPaid ? " (LUNAS)" : ""}`,
+      ],
+      [
+        "Tunggakan SPP",
+        sppArrears <= 0 ? "Lunas" : rupiah(sppArrears),
+      ],
+      [
+        "Tunggakan biaya lainnya",
+        nonSppArrears <= 0 ? "Lunas" : rupiah(nonSppArrears),
+      ],
+      ["Bulan SPP lunas", student.sppTotalCount === 0 ? "Belum ada tagihan SPP" : `${student.paid.length} dari ${student.sppTotalCount ?? 12} bulan`],
     ],
     margin: { left: margin, right: margin },
     theme: "grid",
@@ -1033,13 +1226,69 @@ export async function downloadStudentReport({
 
   const summaryEnd = (pdf as jsPDF & { lastAutoTable?: { finalY: number } })
     .lastAutoTable?.finalY ?? summaryY + 35;
-  const historyY = summaryEnd + 10;
+  if (isFullyPaid) {
+    drawPaidStatusBadge(pdf, margin, summaryEnd + 4, pageWidth - margin * 2);
+  }
+
+  // Rincian Tunggakan Biaya Lainnya — ditampilkan hanya jika ada sisa tunggakan,
+  // tepat di bawah tabel Ringkasan Pembayaran agar wali murid mengetahui detailnya.
+  let historyY = summaryEnd + (isFullyPaid ? 18 : 10);
+  if (nonSppArrears > 0 && student.nonSppBillDetails?.length) {
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(34, 47, 39);
+    pdf.text("RINCIAN TUNGGAKAN BIAYA LAINNYA", margin, historyY);
+    const detailStart = historyY + 6;
+    autoTable(pdf, {
+      startY: detailStart,
+      head: [["Pos Biaya", "Tagihan", "Terbayar", "Masih Tunggak"]],
+      body: student.nonSppBillDetails.map((item) => [
+        item.position,
+        rupiah(item.amountDue),
+        rupiah(item.amountPaid),
+        rupiah(item.remaining),
+      ]),
+      margin: { left: margin, right: margin },
+      theme: "grid",
+      styles: {
+        font: "helvetica",
+        fontSize: 8,
+        cellPadding: 2.5,
+        textColor: [43, 53, 46],
+        lineColor: [180, 190, 182],
+        lineWidth: 0.2,
+        valign: "middle",
+      },
+      headStyles: {
+        fillColor: [222, 230, 239],
+        textColor: [35, 48, 40],
+        fontStyle: "bold",
+      },
+      columnStyles: {
+        0: { cellWidth: 70 },
+        1: { halign: "right", cellWidth: 40 },
+        2: { halign: "right", cellWidth: 40 },
+        3: { halign: "right", cellWidth: 40 },
+      },
+    });
+    historyY =
+      ((pdf as jsPDF & { lastAutoTable?: { finalY: number } })
+        .lastAutoTable?.finalY ?? detailStart + 80) + 8;
+  }
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(9);
   pdf.text("RIWAYAT TRANSAKSI", margin, historyY);
   autoTable(pdf, {
     startY: historyY + 3,
-    head: [["No.", "No. transaksi", "Rincian pembayaran", "Tanggal", "Jumlah", "Status"]],
+    head: [[
+      "No.",
+      "No. transaksi",
+      "Rincian pembayaran",
+      "Tanggal",
+      "Jumlah",
+      "Metode",
+      "Status",
+    ]],
     body: studentTransactions.length
       ? studentTransactions.map((transaction, index) => [
           String(index + 1),
@@ -1047,12 +1296,14 @@ export async function downloadStudentReport({
           transaction.detail,
           transaction.date,
           rupiah(transaction.amount),
+          paymentMethodLabel(transaction.paymentMethod),
           transaction.status,
         ])
-      : [["-", "-", "Belum ada transaksi pembayaran", "-", "-", "-"]],
+      : [["-", "-", "Belum ada transaksi pembayaran", "-", "-", "-", "-"]],
     foot: [[
       { content: "Total pembayaran", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } },
       { content: rupiah(totalPaid), styles: { halign: "right", fontStyle: "bold" } },
+      { content: "" },
       { content: "" },
     ]],
     margin: { left: margin, right: margin, bottom: FOOTER_RESERVE },
@@ -1091,20 +1342,25 @@ export async function downloadStudentReport({
 
   const historyEnd =
     (pdf as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
+  const signDate = now.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
   drawSignatureBlock(pdf, {
     pageWidth,
     pageHeight,
     margin,
     startY: historyEnd + 12,
-    roleLabel: user?.role === "pimpinan" ? "Pimpinan Sekolah" : "Petugas Keuangan",
-    signerName: user?.name?.trim() ?? "",
+    roleLabel: school.signatoryTitle?.trim()
+      || (user?.role === "pimpinan" ? "Pimpinan Sekolah" : "Petugas Keuangan"),
+    signerName: school.signatoryName?.trim() ?? "",
     nip: user?.nip,
     place: placeFromAddress(school.address),
-    dateText: now.toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }),
+    dateText: signDate,
+    paidStamp: isFullyPaid
+      ? { institutionName: institutionName || "PORTAL KEUANGAN SEKOLAH" }
+      : undefined,
   });
 
   const pages = pdf.getNumberOfPages();
@@ -1114,14 +1370,20 @@ export async function downloadStudentReport({
     pdf.setFontSize(7);
     pdf.setTextColor(115, 126, 117);
     pdf.text(
-      `Dicetak ${printedAt(now)} · ${page} / ${pages}`,
+      `Dicetak otomatis oleh sistem pada ${printedAt(now)}`,
+      margin,
+      pageHeight - 7,
+    );
+    pdf.text(
+      `${page} / ${pages}`,
       pageWidth - margin,
       pageHeight - 7,
       { align: "right" },
     );
   }
 
-  const safeStudentId = student.id.replace(/[^a-zA-Z0-9-_]/g, "-");
-  const filename = `laporan-siswa-${safeStudentId}-${now.toISOString().slice(0, 10)}.pdf`;
+  const safeName = student.name.replace(/[^a-zA-Z0-9-_]/g, "_");
+  const safeNis = student.id.replace(/[^a-zA-Z0-9-_]/g, "-");
+  const filename = `Laporan_Pembayaran_${safeName}_${safeNis}.pdf`;
   pdf.save(filename);
 }

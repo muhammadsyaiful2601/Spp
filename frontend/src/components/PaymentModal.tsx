@@ -1,56 +1,75 @@
 import type { Cost, ModalKind, Student } from "../types";
-import { Check, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { money } from "../lib/format";
 import { monthNames } from "../constants";
 
 type PositionCost = Cost & { rateId: number };
 
 export function PaymentModal({
-  activeCost,
-  payAmount,
+  paymentLines,
   payKind,
   payMonths,
   paidMonths,
   positionRates,
   sppAmountsByMonth,
-  remainingCost,
   paymentBusy,
   paymentError,
   savePayment,
   selected,
-  selectedCost,
   selectedSppAmount,
   paymentBillsLoading,
   paymentBillsError,
   setModal,
-  setPayAmount,
-  setPayCost,
+  setPaymentLines,
   setPayKind,
   setPayMonths,
+  paymentMethod,
+  setPaymentMethod,
 }: {
-  activeCost: PositionCost | undefined;
   modal: ModalKind;
-  payAmount: number;
+  paymentLines: { rateId: number; amount: number }[];
   payKind: "spp" | "non-spp";
   payMonths: number[];
   paidMonths: number[];
   positionRates: PositionCost[];
   sppAmountsByMonth: number[];
-  remainingCost: number;
   paymentBusy: boolean;
   paymentError: string;
+  /** Metode pembayaran yang dipilih petugas (Tunai / Transfer / QRIS). */
+  paymentMethod: "tunai" | "transfer" | "qris" | null;
+  setPaymentMethod: React.Dispatch<
+    React.SetStateAction<"tunai" | "transfer" | "qris" | null>
+  >;
   savePayment: () => void;
   selected: Student;
-  selectedCost: Cost | undefined;
   selectedSppAmount: number;
   paymentBillsLoading: boolean;
   paymentBillsError: boolean;
   setModal: (value: ModalKind) => void;
-  setPayAmount: (value: number) => void;
-  setPayCost: (value: string) => void;
+  setPaymentLines: React.Dispatch<
+    React.SetStateAction<{ rateId: number; amount: number }[]>
+  >;
   setPayKind: (value: 'spp' | 'non-spp') => void;
   setPayMonths: React.Dispatch<React.SetStateAction<number[]>>;
 }) {
+  const paymentTotal = paymentLines.reduce((total, line) => {
+    const cost = positionRates.find((item) => item.rateId === line.rateId);
+    if (!cost) return total;
+    return total + (cost.type === "Cicilan"
+      ? Math.min(line.amount, cost.amount)
+      : cost.amount);
+  }, 0);
+  const unusedRates = positionRates.filter(
+    (cost) => !paymentLines.some((line) => line.rateId === cost.rateId),
+  );
+  const updatePaymentLines = (
+    update: React.SetStateAction<{ rateId: number; amount: number }[]>,
+  ) => {
+    setPaymentLines(
+      typeof update === "function" ? update(paymentLines) : update,
+    );
+  };
+
   return (
           <div
             className="modal-backdrop"
@@ -145,45 +164,116 @@ export function PaymentModal({
                 <div className="form-field">
                   {positionRates.length > 0 ? (
                     <>
-                      <label htmlFor="pay-cost">Pilih pos biaya</label>
-                      <select
-                        id="pay-cost"
-                        value={activeCost?.rateId ?? ""}
-                        onChange={(event) => {
+                      <label>Pilih pos biaya</label>
+                      <div className="payment-cost-list">
+                        {paymentLines.map((line, index) => {
                           const cost = positionRates.find(
-                            (item) => item.rateId === Number(event.target.value),
+                            (item) => item.rateId === line.rateId,
                           );
-                          setPayCost(cost?.name ?? "");
-                          setPayAmount(cost?.amount ?? 0);
-                        }}
-                      >
-                        {positionRates.map((cost) => (
-                          <option key={cost.rateId} value={cost.rateId}>
-                            {cost.name} · Sisa {money(cost.amount)}
-                          </option>
-                        ))}
-                      </select>
-                      {selectedCost?.type === "Cicilan" && (
-                        <>
-                          <label htmlFor="pay-amount">Jumlah cicilan</label>
-                          <input
-                            id="pay-amount"
-                            type="number"
-                            min="1"
-                            max={remainingCost}
-                            step="10000"
-                            value={Math.min(payAmount, remainingCost)}
-                            onChange={(event) =>
-                              setPayAmount(Number(event.target.value))
-                            }
-                          />
-                        </>
-                      )}
-                      <small className="field-hint">
-                        {selectedCost?.type === "Cicilan"
-                          ? `Sisa tagihan ${money(remainingCost)}.`
-                          : "Pembayaran dicatat sebagai pelunasan pos biaya terpilih."}
-                      </small>
+                          const availableRates = positionRates.filter(
+                            (item) =>
+                              item.rateId === line.rateId ||
+                              !paymentLines.some(
+                                (other) => other.rateId === item.rateId,
+                              ),
+                          );
+                          return (
+                            <div className="payment-cost-item" key={line.rateId}>
+                              <div className="payment-cost-row">
+                                <select
+                                  aria-label={`Pilih pos biaya ${index + 1}`}
+                                  value={line.rateId}
+                                  onChange={(event) => {
+                                    const nextRateId = Number(event.target.value);
+                                    const nextCost = positionRates.find(
+                                      (item) => item.rateId === nextRateId,
+                                    );
+                                    updatePaymentLines((lines) =>
+                                      lines.map((item) =>
+                                        item.rateId === line.rateId
+                                          ? {
+                                              rateId: nextRateId,
+                                              amount: nextCost?.amount ?? 0,
+                                            }
+                                          : item,
+                                      ),
+                                    );
+                                  }}
+                                >
+                                  {availableRates.map((item) => (
+                                    <option key={item.rateId} value={item.rateId}>
+                                      {item.name} · Sisa {money(item.amount)}
+                                    </option>
+                                  ))}
+                                </select>
+                                {paymentLines.length > 1 && (
+                                  <button
+                                    className="icon-button payment-cost-remove"
+                                    type="button"
+                                    aria-label={`Hapus pos biaya ${index + 1}`}
+                                    onClick={() =>
+                                      updatePaymentLines((lines) =>
+                                        lines.filter(
+                                          (item) => item.rateId !== line.rateId,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    <X size={15} />
+                                  </button>
+                                )}
+                              </div>
+                              {cost?.type === "Cicilan" && (
+                                <div className="payment-cost-installment">
+                                  <label htmlFor={`pay-amount-${line.rateId}`}>
+                                    Jumlah cicilan
+                                  </label>
+                                  <input
+                                    id={`pay-amount-${line.rateId}`}
+                                    type="number"
+                                    min="1"
+                                    max={cost.amount}
+                                    step="10000"
+                                    value={Math.min(line.amount, cost.amount)}
+                                    onChange={(event) =>
+                                      updatePaymentLines((lines) =>
+                                        lines.map((item) =>
+                                          item.rateId === line.rateId
+                                            ? {
+                                                ...item,
+                                                amount: Number(event.target.value),
+                                              }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                </div>
+                              )}
+                              <small className="field-hint">
+                                {cost?.type === "Cicilan"
+                                  ? `Sisa tagihan ${money(cost.amount)}.`
+                                  : "Pembayaran dicatat sebagai pelunasan pos biaya terpilih."}
+                              </small>
+                            </div>
+                          );
+                        })}
+                        {unusedRates.length > 0 && (
+                          <button
+                            className="button button-outline payment-add-cost"
+                            type="button"
+                            onClick={() => {
+                              const nextCost = unusedRates[0];
+                              updatePaymentLines((lines) => [
+                                ...lines,
+                                { rateId: nextCost.rateId, amount: nextCost.amount },
+                              ]);
+                            }}
+                          >
+                            <Plus size={15} /> Tambah biaya
+                          </button>
+                        )}
+                      </div>
                     </>
                   ) : (
                     <p className="field-hint" role="status">
@@ -205,9 +295,27 @@ export function PaymentModal({
                           (total, month) => total + (sppAmountsByMonth[month] ?? selectedSppAmount),
                           0,
                         )
-                      : Math.min(payAmount, remainingCost),
+                      : paymentTotal,
                   )}
                 </strong>
+              </div>
+              <div className="form-field">
+                <label htmlFor="payment-method">Metode pembayaran</label>
+                <select
+                  id="payment-method"
+                  value={paymentMethod ?? ""}
+                  onChange={(event) => {
+                    setPaymentMethod(
+                      (event.target.value as "tunai" | "transfer" | "qris") ||
+                        null,
+                    );
+                  }}
+                >
+                  <option value="">Pilih metode</option>
+                  <option value="tunai">Tunai</option>
+                  <option value="transfer">Transfer</option>
+                  <option value="qris">QRIS</option>
+                </select>
               </div>
               {paymentError && (
                 <div className="payment-bills-error" role="alert">{paymentError}</div>
@@ -222,14 +330,17 @@ export function PaymentModal({
                 <button
                   className="button button-primary"
                   onClick={savePayment}
-                  disabled={paymentBusy || (payKind === "non-spp" && (!selectedCost || remainingCost <= 0))}
+                  disabled={
+                    paymentBusy ||
+                    (payKind === "non-spp" &&
+                      (paymentLines.length === 0 || paymentTotal <= 0))
+                  }
                 >
                   <Check size={16} /> {paymentBusy ? "Menyimpan..." : "Simpan pembayaran"}
                 </button>
               </div>
             </section>
           </div>
-        
   );
 }
 

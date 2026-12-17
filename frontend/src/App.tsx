@@ -218,11 +218,13 @@ function App() {
   );
   const [payKind, setPayKind] = useState<"spp" | "non-spp">("spp");
   const [payMonths, setPayMonths] = useState<number[]>([]);
-  const [payCost, setPayCost] = useState("");
+  const [payCosts, setPayCosts] = useState<{ rateId: number; amount: number }[]>([]);
   const [toast, setToast] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   /** Report month filter; `0` means every month. Calendar order, not billing. */
   const [reportMonth, setReportMonth] = useState(0);
+  /** Report semester filter; `null` means every month. `"ganjil"` = Jul–Des, `"genap"` = Jan–Jun. */
+  const [reportSemester, setReportSemester] = useState<'ganjil' | 'genap' | null>(null);
   /** Which parts the printed report contains; everything by default. */
   const [reportSections, setReportSections] = useState<ReportSections>({
     payments: true,
@@ -249,11 +251,13 @@ function App() {
   const [logTo, setLogTo] = useState("");
   const [logPage, setLogPage] = useState(1);
   const [activeTab, setActiveTab] = useState<"spp" | "biaya">("spp");
-  const [payAmount, setPayAmount] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<"tunai" | "transfer" | "qris" | null>(null);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentError, setPaymentError] = useState("");
   const [receiptTransaction, setReceiptTransaction] =
     useState<Transaction | null>(null);
+  const [receiptItems, setReceiptItems] = useState<Transaction[]>([]);
+  const [resumePaymentAfterReceipt, setResumePaymentAfterReceipt] = useState(false);
   const [editTransaction, setEditTransaction] = useState<StudentTransaction | null>(null);
   const [editPaymentStudentId, setEditPaymentStudentId] = useState<number | undefined>(undefined);
   const [editPaymentContext, setEditPaymentContext] = useState<PaymentEditContext | null>(null);
@@ -422,6 +426,14 @@ useEffect(() => {
     window.addEventListener(SESSION_PURGED_EVENT, onPurged);
     return () => window.removeEventListener(SESSION_PURGED_EVENT, onPurged);
   }, []);
+
+  // Clear read-only localStorage snapshots whenever the user switches pages so
+  // stale students, transactions, profile and SPP amounts from the previous
+  // screen never linger into the next one. Session keys (token, user, academic
+  // year choice, read notices) are deliberately kept.
+  useEffect(() => {
+    clearReadCaches();
+  }, [page]);
 
   useEffect(() => {
     if (!bootingAfterLogin || bootReady) return;
@@ -747,6 +759,11 @@ const sppPeriodsQuery = useQuery({
     }
     return [...seen.values()];
   }, [portalQuery.data, paymentBillsQuery.data, selected?.className, selected?.dbId]);
+  const paymentLines = payCosts.length > 0
+    ? payCosts
+    : positionRates[0]
+      ? [{ rateId: positionRates[0].rateId, amount: positionRates[0].amount }]
+      : [];
   const notices = useMemo(
     () => buildNotices(students, transactions, sppAmounts, classLevels),
     [students, transactions, sppAmounts, classLevels],
@@ -913,10 +930,6 @@ const sppPeriodsQuery = useQuery({
       await deleteTreasurer(treasurer.id);
       return `Akun ${treasurer.name} berhasil dihapus.`;
     });
-  // The stored cost name may no longer exist once positions load, so resolve it
-  // to a valid entry during render rather than syncing it in an effect.
-  const activeCost =
-    positionRates.find((cost) => cost.name === payCost) ?? positionRates[0];
   // The database is the single source of truth for branding: colours, name,
   // address, logo and favicon all arrive from `public-school-profile` and
   // overwrite the local cache whenever the server copy changes. React Query's
@@ -935,6 +948,7 @@ const sppPeriodsQuery = useQuery({
         address: server.address,
         phone: server.phone ?? "",
         email: server.email ?? "",
+        website: server.website ?? "",
         note: server.receipt_note ?? "",
         themePrimary: server.theme_primary,
         themeAccent: server.theme_accent,
@@ -945,6 +959,8 @@ const sppPeriodsQuery = useQuery({
         bankName: server.bank_name ?? "",
         bankAccountNumber: server.bank_account_number ?? "",
         bankAccountHolder: server.bank_account_holder ?? "",
+        signatoryName: server.signatory_name ?? "",
+        signatoryTitle: server.signatory_title ?? "",
       }));
     });
   }, [schoolProfileQuery.data]);
@@ -1111,15 +1127,6 @@ const sppPeriodsQuery = useQuery({
   const selectedSppAmount = selected
     ? studentSppAmount(selected, sppAmounts, classLevels)
     : 0;
-  const selectedCost = activeCost;
-  const selectedCostBill = paymentBillsQuery.data?.non_spp.find(
-    (bill) => bill.position_rate_id === selectedCost?.rateId,
-  );
-  const remainingCost = Math.max(
-    0,
-    Number(selectedCostBill?.amount_due ?? selectedCost?.amount ?? 0) -
-      Number(selectedCostBill?.amount_paid ?? 0),
-  );
   const paidMonths = paymentBillsQuery.data?.spp
     .filter((bill) => bill.status === "lunas")
     .map((bill) => bill.month >= 7 ? bill.month - 7 : bill.month + 5)
@@ -1136,15 +1143,8 @@ const sppPeriodsQuery = useQuery({
     setPayKind(kind);
     setPayMonths([]);
     setPaymentError("");
-    const studentRates = (portalQuery.data?.position_rates ?? []).filter((rate) => {
-      const level = portalQuery.data?.class_levels.find(
-        (item) => item.name === student.className,
-      );
-      return level ? rate.class_level_id === level.id : false;
-    });
-    const initialRate = studentRates[0];
-    setPayCost(initialRate?.position ?? "");
-    setPayAmount(initialRate?.amount ?? 0);
+    setResumePaymentAfterReceipt(false);
+    setPayCosts([]);
     setModal("payment");
   }
   async function savePayment() {
@@ -1170,17 +1170,32 @@ const sppPeriodsQuery = useQuery({
       setPaymentError("Pilih bulan SPP yang belum lunas.");
       return;
     }
-    if (payKind === "non-spp" && !selectedCost?.rateId) {
-      setPaymentError("Pilih tarif biaya lain untuk tahun ajaran ini.");
+    const selectedPayments = paymentLines.map((payment) => ({
+      payment,
+      cost: positionRates.find((rate) => rate.rateId === payment.rateId),
+    }));
+    if (
+      payKind === "non-spp" &&
+      (
+        selectedPayments.length === 0 ||
+        selectedPayments.some(({ payment, cost }) =>
+          !cost ||
+          cost.amount <= 0 ||
+          (
+            cost.type === "Cicilan" &&
+            (payment.amount <= 0 || payment.amount > cost.amount)
+          )
+        ) ||
+        new Set(paymentLines.map((payment) => payment.rateId)).size !== paymentLines.length
+      )
+    ) {
+      setPaymentError("Periksa pos biaya dan jumlah pembayaran yang dipilih.");
       return;
     }
-    const amount = payKind === "spp"
-      ? payMonths.reduce((total, month) => total + sppAmountsByMonth[month], 0)
-      : Math.min(payAmount, remainingCost);
-    if (amount <= 0 || (payKind === "non-spp" && (
-      amount > remainingCost ||
-      (selectedCost?.type !== "Cicilan" && amount !== remainingCost)
-    ))) {
+    if (
+      payKind === "spp" &&
+      payMonths.reduce((total, month) => total + sppAmountsByMonth[month], 0) <= 0
+    ) {
       setPaymentError("Jumlah pembayaran tidak sesuai dengan sisa tagihan.");
       return;
     }
@@ -1188,33 +1203,86 @@ const sppPeriodsQuery = useQuery({
     setPaymentBusy(true);
     setPaymentError("");
     try {
-      const saved = payKind === "spp"
-        ? await paySpp({
-            student_id: selected.dbId,
-            academic_year_id: yearId,
-            months: payMonths.map((month) => month < 6 ? month + 7 : month - 5),
-          })
-        : await payNonSpp({
-            student_id: selected.dbId,
-            position_rate_id: selectedCost!.rateId,
-            amount,
-          });
-      const detail = payKind === "spp"
-        ? `SPP · ${payMonths.map((month) => monthNames[month]).join(", ")}`
-        : selectedCost?.name ?? "Biaya lain";
-      const transaction: Transaction = {
+      const savedTransactions: Transaction[] = [];
+      const toTransaction = (
+        saved: Awaited<ReturnType<typeof paySpp>>,
+        detail: string,
+      ): Transaction => ({
         id: saved.transaction_number,
         student: selected.name,
         detail,
         date: new Date(saved.paid_at).toLocaleString("id-ID"),
         amount: Number(saved.amount),
         status: "Lunas",
+        paymentMethod: saved.payment_method,
         paidAt: saved.paid_at,
-      };
-      setTransactions((items) => [transaction, ...items]);
-      setReceiptTransaction(transaction);
+      });
+
+      if (payKind === "spp") {
+        const saved = await paySpp({
+          student_id: selected.dbId,
+          academic_year_id: yearId,
+          months: payMonths.map((month) => month < 6 ? month + 7 : month - 5),
+          payment_method: paymentMethod ?? undefined,
+        });
+        savedTransactions.push(
+          toTransaction(
+            saved,
+            `SPP · ${payMonths.map((month) => monthNames[month]).join(", ")}`,
+          ),
+        );
+      } else {
+        let failedPayment: unknown;
+        let failedIndex = -1;
+        for (let index = 0; index < selectedPayments.length; index += 1) {
+          const { payment, cost } = selectedPayments[index];
+          if (!cost) continue;
+          const amount = cost.type === "Cicilan"
+            ? Math.min(payment.amount, cost.amount)
+            : cost.amount;
+          try {
+            const saved = await payNonSpp({
+              student_id: selected.dbId,
+              position_rate_id: cost.rateId,
+              amount,
+              payment_method: paymentMethod ?? undefined,
+            });
+            savedTransactions.push(toTransaction(saved, cost.name));
+          } catch (error) {
+            failedPayment = error;
+            failedIndex = index;
+            break;
+          }
+        }
+
+        if (failedIndex >= 0) {
+          setPayCosts(paymentLines.slice(failedIndex));
+          if (savedTransactions.length > 0) {
+            setResumePaymentAfterReceipt(true);
+            setPaymentError(
+              `${savedTransactions.length} pembayaran tersimpan. Pembayaran berikutnya gagal: ${paymentErrorMessage(failedPayment)} Silakan lanjutkan setelah melihat kuitansi.`,
+            );
+          } else {
+            throw failedPayment;
+          }
+        } else {
+          setPayCosts([]);
+        }
+      }
+
+      if (savedTransactions.length === 0) {
+        throw new Error("Pembayaran gagal disimpan.");
+      }
+
+      setTransactions((items) => [...savedTransactions, ...items]);
+      setReceiptTransaction(savedTransactions[0]);
+      setReceiptItems(savedTransactions);
       setModal("receipt");
-      setToast("Pembayaran berhasil disimpan.");
+      setToast(
+        savedTransactions.length === 1
+          ? "Pembayaran berhasil disimpan."
+          : `${savedTransactions.length} pembayaran berhasil disimpan.`,
+      );
       void queryClient.invalidateQueries({ queryKey: ["portal-data"] });
       void queryClient.invalidateQueries({ queryKey: ["student-bills", selected.dbId] });
     } catch (error) {
@@ -1222,6 +1290,10 @@ const sppPeriodsQuery = useQuery({
     } finally {
       setPaymentBusy(false);
     }
+  }
+  function closeReceipt() {
+    setModal(resumePaymentAfterReceipt ? "payment" : null);
+    setResumePaymentAfterReceipt(false);
   }
 
   /** Open the correction form for one mis-keyed payment. */
@@ -1274,6 +1346,7 @@ const sppPeriodsQuery = useQuery({
     reportTransactions?: Transaction[],
     classFilter = "Semua kelas",
     monthFilter = "Semua bulan",
+    semesterFilter: "ganjil" | "genap" | null = null,
     sections?: ReportSections,
   ) {
     // Set before any branch, not inside them. The Reports page always passes its
@@ -1288,7 +1361,10 @@ const sppPeriodsQuery = useQuery({
     let exportRows = reportTransactions;
     if (!exportRows) {
       try {
-        const result = await fetchPaymentReport({ academicYearId: reportYearId });
+        const result = await fetchPaymentReport({
+          academicYearId: reportYearId,
+          semester: semesterFilter,
+        });
         exportRows = result.rows.map(toTransaction);
         if (result.meta.truncated) {
           setToast("Laporan melebihi batas baris server dan terpotong. Buka halaman Laporan untuk memfilter.");
@@ -1320,6 +1396,12 @@ const sppPeriodsQuery = useQuery({
             nonSppArrears: student.non_spp_arrears,
             sppUnpaidCount: student.spp_unpaid_count,
             sppTotalCount: student.spp_total_count,
+            nonSppBillDetails: student.non_spp_bill_details?.map((bill) => ({
+              position: bill.position,
+              amountDue: bill.amount_due,
+              amountPaid: bill.amount_paid,
+              remaining: bill.remaining,
+            })),
           }));
         }
 
@@ -1340,9 +1422,11 @@ const sppPeriodsQuery = useQuery({
             sppArrears: student.sppArrears ?? 0,
             sppUnpaidCount: student.sppUnpaidCount ?? 0,
             sppTotalCount: student.sppTotalCount ?? 0,
+            nonSppBillDetails: student.nonSppBillDetails,
           })),
           classFilter,
           monthFilter,
+          semesterFilter,
           academicYearLabel: reportYearLabel,
           // The dashboard's own Print button passes no sections, so it falls
           // back to the full report there.
@@ -1371,12 +1455,13 @@ const sppPeriodsQuery = useQuery({
       academicYearLabel: reportYearLabel,
       classFilter,
       monthFilter,
+      semesterFilter: semesterFilter ?? null,
       printedAt: new Date().toLocaleString("id-ID"),
     };
     const slug = `${new Date().toISOString().slice(0, 10)}`;
     // Include the scope in the filename: a treasurer exporting several years
     // should not end up with a folder of identically named files.
-    const scopeSlug = reportYearLabel.replace(/[^0-9]+/g, "-");
+    const scopeSlug = `${reportYearLabel.replace(/[^0-9]+/g, "-")}-${semesterFilter ?? "semua"}`;
 
     try {
       if (format === "csv") {
@@ -2306,6 +2391,7 @@ async function handlePhotoUpload(file: File) {
               onGo={setPage}
               onReceipt={(item) => {
                 setReceiptTransaction(item);
+                setReceiptItems([item]);
                 setModal("receipt");
               }}
             />
@@ -2372,6 +2458,8 @@ async function handlePhotoUpload(file: File) {
               setReportClassId={setReportClassId}
               reportMonth={reportMonth}
               setReportMonth={setReportMonth}
+              reportSemester={reportSemester}
+              setReportSemester={setReportSemester}
               sections={reportSections}
               setSections={setReportSections}
               onExport={exportReport}
@@ -2546,15 +2634,13 @@ async function handlePhotoUpload(file: File) {
           payMonths={payMonths}
           paidMonths={paidMonths}
           setPayMonths={setPayMonths}
-          payAmount={payAmount}
-          setPayAmount={setPayAmount}
-          setPayCost={setPayCost}
+          paymentLines={paymentLines}
+          setPaymentLines={setPayCosts}
+          paymentMethod={paymentMethod}
+          setPaymentMethod={setPaymentMethod}
           positionRates={positionRates}
           sppAmountsByMonth={sppAmountsByMonth}
-          activeCost={activeCost}
-          selectedCost={selectedCost}
           selectedSppAmount={selectedSppAmount}
-          remainingCost={remainingCost}
           paymentBillsLoading={paymentBillsQuery.isLoading}
           paymentBillsError={paymentBillsQuery.isError}
           paymentBusy={paymentBusy}
@@ -2573,10 +2659,11 @@ async function handlePhotoUpload(file: File) {
       )}
       {modal === "receipt" && receiptTransaction && (
         <ReceiptModal
-          modal={modal}
-          setModal={setModal}
+          key={receiptTransaction.id}
+          onClose={closeReceipt}
           profile={profile}
           receiptTransaction={receiptTransaction}
+          receiptTransactions={receiptItems}
           receiptStudent={students.find(
             (student) => student.name === receiptTransaction.student,
           )}

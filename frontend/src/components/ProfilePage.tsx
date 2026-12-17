@@ -326,6 +326,36 @@ canEditBranding = true,
             />
           </div>
           <div className="form-field full">
+            <label htmlFor="profile-signatory-name">Nama penandatangan laporan</label>
+            <input
+              id="profile-signatory-name"
+              value={profile.signatoryName ?? ""}
+              placeholder="Contoh: Budi Santoso, S.Pd."
+              onChange={(event) =>
+                setProfile((value) => ({
+                  ...value,
+                  signatoryName: event.target.value,
+                }))
+              }
+            />
+            <span className="field-hint">Dicetak pada blok tanda tangan laporan pembayaran siswa.</span>
+          </div>
+          <div className="form-field full">
+            <label htmlFor="profile-signatory-title">Jabatan penandatangan laporan</label>
+            <input
+              id="profile-signatory-title"
+              value={profile.signatoryTitle ?? ""}
+              placeholder="Contoh: Kepala Sekolah / Bendahara"
+              onChange={(event) =>
+                setProfile((value) => ({
+                  ...value,
+                  signatoryTitle: event.target.value,
+                }))
+              }
+            />
+            <span className="field-hint">Contoh: Kepala Sekolah, Bendahara, atau Wakil Kepala Sekolah.</span>
+          </div>
+          <div className="form-field full">
             <label htmlFor="profile-note">Catatan pada kuitansi</label>
             <input
               id="profile-note"

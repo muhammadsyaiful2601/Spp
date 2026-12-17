@@ -54,6 +54,8 @@ export function ReportsPage({
   setReportClassId,
   reportMonth,
   setReportMonth,
+  reportSemester,
+  setReportSemester,
   onExport,
   sections,
   setSections,
@@ -78,6 +80,9 @@ export function ReportsPage({
   /** `0` means "all months"; otherwise the calendar month number (1..12). */
   reportMonth: number;
   setReportMonth: (value: number) => void;
+  /** `null` means every month; `"ganjil"` = Jul–Des, `"genap"` = Jan–Jun. */
+  reportSemester: 'ganjil' | 'genap' | null;
+  setReportSemester: (value: 'ganjil' | 'genap' | null) => void;
   onExport: (
     format: "csv" | "xlsx" | "pdf" | "print",
     reportTransactions: Transaction[],
@@ -109,10 +114,14 @@ export function ReportsPage({
       ? "Semua kelas"
       : classLevels.find((level) => level.id === reportClassId)?.name ?? "Semua kelas";
   const monthLabel = reportMonth === 0 ? "Semua bulan" : longMonths[reportMonth - 1];
+  const semesterLabel =
+    reportSemester === 'ganjil' ? 'Semester Ganjil' : reportSemester === 'genap' ? 'Semester Genap' : null;
   const hasFilter =
-    reportMonth !== 0 || reportClassId !== null || reportYearId !== null;
+    reportMonth !== 0 || reportClassId !== null || reportYearId !== null || reportSemester !== null;
   const scopeLabel =
-    reportClassId === null ? monthLabel : `${monthLabel} · ${selectedClassName}`;
+    reportClassId === null
+      ? (semesterLabel ?? monthLabel)
+      : `${semesterLabel ?? monthLabel} · ${selectedClassName}`;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(reportPage, totalPages);
   const visibleTransactions = rows.slice(
@@ -191,6 +200,20 @@ export function ReportsPage({
             </select>
             <select
               className="filter-select"
+              aria-label="Filter semester"
+              value={reportSemester ?? ""}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setReportSemester(raw === "" ? null : raw);
+                setReportPage(1);
+              }}
+            >
+              <option value="">Semua semester</option>
+              <option value="ganjil">Semester Ganjil (Jul–Des)</option>
+              <option value="genap">Semester Genap (Jan–Jun)</option>
+            </select>
+            <select
+              className="filter-select"
               aria-label="Filter kelas"
               value={reportClassId ?? ""}
               onChange={(event) => {
@@ -208,7 +231,7 @@ export function ReportsPage({
             </select>
             <button
               className="button button-primary"
-              onClick={() => void onExport("pdf", rows, selectedClassName, monthLabel, sections)}
+              onClick={() => void onExport("pdf", rows, selectedClassName, semesterLabel ?? monthLabel, reportSemester, sections)}
               disabled={busy || loading}
             >
               {busy ? (
@@ -221,7 +244,7 @@ export function ReportsPage({
             <button
               className="button button-outline"
               title="Berkas Excel (.xlsx) — kolom rapi di semua komputer"
-              onClick={() => void onExport("xlsx", rows, selectedClassName, monthLabel, sections)}
+              onClick={() => void onExport("xlsx", rows, selectedClassName, semesterLabel ?? monthLabel, reportSemester, sections)}
               disabled={busy || loading}
             >
               {busy ? (
@@ -233,7 +256,7 @@ export function ReportsPage({
             </button>
             <button
               className="button button-outline"
-              onClick={() => void onExport("print", rows, selectedClassName, monthLabel, sections)}
+              onClick={() => void onExport("print", rows, selectedClassName, semesterLabel ?? monthLabel, reportSemester, sections)}
               disabled={busy || loading}
             >
               {busy ? (
@@ -246,7 +269,7 @@ export function ReportsPage({
             <button
               className="button button-outline"
               title="CSV untuk sistem lain. Separator mengikuti Excel, bisa berbeda di komputer lain."
-              onClick={() => void onExport("csv", rows, selectedClassName, monthLabel, sections)}
+              onClick={() => void onExport("csv", rows, selectedClassName, semesterLabel ?? monthLabel, reportSemester, sections)}
               disabled={busy || loading}
             >
               {busy ? (
@@ -294,7 +317,7 @@ export function ReportsPage({
           </span>
           <span>
             <SlidersHorizontal size={15} /> Periode:{" "}
-            <strong>{monthLabel}</strong>
+            <strong>{semesterLabel ?? monthLabel}</strong>
           </span>
           <span>
             <SlidersHorizontal size={15} /> Kelas:{" "}

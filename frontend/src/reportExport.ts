@@ -93,6 +93,7 @@ export type ReportMeta = {
   academicYearLabel: string;
   classFilter: string;
   monthFilter: string;
+  semesterFilter: string | null;
   printedAt: string;
 };
 
@@ -115,7 +116,7 @@ export function downloadReportCsv(
   const rows: ExportRow[] = [
     [meta.school],
     [`Tahun Ajaran ${meta.academicYearLabel}`],
-    [`Kelas: ${meta.classFilter} · Periode: ${meta.monthFilter}`],
+    [`Kelas: ${meta.classFilter} · Periode: ${meta.semesterFilter ?? meta.monthFilter}`],
     [`Dicetak: ${meta.printedAt}`],
     [],
     COLUMNS.map((column) => column.header),
@@ -151,7 +152,7 @@ function metaRows(meta: ReportMeta): SheetData {
   return [
     [{ value: meta.school, fontWeight: "bold" as const, fontSize: 13 }],
     [`Tahun Ajaran ${meta.academicYearLabel}`],
-    [`Kelas: ${meta.classFilter} · Periode: ${meta.monthFilter}`],
+    [`Kelas: ${meta.classFilter} · Periode: ${meta.semesterFilter ?? meta.monthFilter}`],
     [`Dicetak: ${meta.printedAt}`],
     [],
   ];

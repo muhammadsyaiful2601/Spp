@@ -19,6 +19,7 @@ class PaymentController extends Controller
             'academic_year_id' => ['required', 'exists:academic_years,id'],
             'months' => ['required', 'array', 'min:1', 'max:12'],
             'months.*' => ['required', 'integer', 'between:1,12', 'distinct'],
+            'payment_method' => ['nullable', 'string', 'in:tunai,transfer,qris'],
         ]);
 
         $transaction = DB::transaction(function () use ($request, $data) {
@@ -62,6 +63,7 @@ class PaymentController extends Controller
                 'reference_id' => $bills[0]->id,
                 'details' => json_encode(['bill_ids' => collect($bills)->pluck('id'), 'months' => $data['months']]),
                 'amount' => $amount,
+                'payment_method' => $data['payment_method'] ?? null,
                 'paid_at' => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -102,6 +104,7 @@ class PaymentController extends Controller
             'student_id' => ['required', 'exists:students,id'],
             'position_rate_id' => ['required', 'exists:position_rates,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:9999999999.99'],
+            'payment_method' => ['nullable', 'string', 'in:tunai,transfer,qris'],
         ]);
 
         $transaction = DB::transaction(function () use ($request, $data) {
@@ -139,7 +142,9 @@ class PaymentController extends Controller
                 'transaction_number' => $number, 'student_id' => $student->id,
                 'user_id' => $request->user()->id, 'type' => 'non_spp', 'reference_id' => $bill->id,
                 'details' => json_encode(['position' => $rate->position_name, 'position_rate_id' => $rate->id]),
-                'amount' => $data['amount'], 'paid_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+                'amount' => $data['amount'],
+                'payment_method' => $data['payment_method'] ?? null,
+                'paid_at' => now(), 'created_at' => now(), 'updated_at' => now(),
             ]);
 
             return DB::table('payment_transactions')->find($id);
